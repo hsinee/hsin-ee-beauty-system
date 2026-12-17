@@ -51,6 +51,9 @@
   .cal button.focus{outline:2px solid var(--ink);outline-offset:1px}
   .cal button .cnt{position:absolute;right:4px;bottom:2px;font-size:10px;font-weight:500;color:var(--muted)}
   .cal .blank{visibility:hidden}
+  .cal button.mark{background:#f4f1ee;border-style:dashed;color:var(--muted)}
+  .cal button .mk{position:absolute;left:0;right:0;bottom:2px;font-size:9px;line-height:1;white-space:nowrap;overflow:hidden}
+  .chip.mk.on{background:var(--ink);border-color:var(--ink)}
   .day-panel{margin-top:14px;border-top:1px dashed var(--line);padding-top:12px}
   .day-panel .ttl{font-weight:700;margin-bottom:8px}
   .sub{font-size:12px;color:var(--muted)}
@@ -117,14 +120,16 @@
         <summary>常用時段設定</summary>
         <label class="f">用逗號分隔，例如：10:00, 13:00, 15:30, 19:00</label>
         <input type="text" id="presets">
+        <label class="f">常用標記（休假、進修…），用逗號分隔</label>
+        <input type="text" id="markPresets">
       </details>
       <details>
         <summary>快速貼上（一次輸入很多天）</summary>
-        <label class="f">一行一天：日期 + 時段，例如「5 14:00 19:00」或「12/8 10:00、晚上」</label>
-        <textarea id="paste" placeholder="3 10:00 14:00&#10;5 19:00&#10;12/12 整天"></textarea>
+        <label class="f">一行一天：日期 + 時段，例如「5 14:00 19:00」、「12/8 10:00、晚上」或「20 休假」</label>
+        <textarea id="paste" placeholder="3 10:00 14:00&#10;5 19:00&#10;12/12 整天&#10;20 休假"></textarea>
         <div class="row" style="margin-top:8px">
           <button class="btn sm accent" id="pasteApply">套用</button>
-          <button class="btn sm danger ghost" id="clearMonth">清空本月所有空檔</button>
+          <button class="btn sm danger ghost" id="clearMonth">清空本月全部</button>
         </div>
       </details>
     </div>
@@ -133,6 +138,7 @@
       <h2><span class="n">3</span>選模板</h2>
       <div class="tpls" id="tpls"></div>
       <label class="toggle"><input type="checkbox" id="showTimes"> 圖上顯示時段</label>
+      <label class="toggle"><input type="checkbox" id="showMarks"> 圖上顯示休假 / 進修等標記</label>
     </div>
 
     <div class="card">
@@ -211,7 +217,8 @@ const now = new Date();
 const startMonth = now.getDate() >= 15 ? new Date(now.getFullYear(), now.getMonth()+1, 1) : new Date(now.getFullYear(), now.getMonth(), 1);
 const DEFAULT = {
   year: startMonth.getFullYear(), month: startMonth.getMonth(), weekStart: 0,
-  slots: {}, focus: null,
+  slots: {}, marks: {}, focus: null,
+  markPresets: ['休假','進修','教學日','已約滿'], showMarks: true,
   presets: ['10:00','13:00','15:30','19:00'],
   template: 'calendar', showTimes: true,
   subtitle: '', title: '', titleAuto: true,
@@ -244,7 +251,9 @@ function monthDates(){
   const out = [], n = daysIn(state.year, state.month);
   for (let d=1; d<=n; d++){
     const k = dkey(state.year, state.month, d);
-    if (state.slots[k]) out.push({d, wd: new Date(state.year, state.month, d).getDay(), times: sortTimes(state.slots[k])});
+    const wd = new Date(state.year, state.month, d).getDay();
+    if (state.slots[k]) out.push({d, wd, times: sortTimes(state.slots[k]), mark: null});
+    else if (state.marks[k] && state.showMarks) out.push({d, wd, times: [], mark: state.marks[k]});
   }
   return out;
 }
@@ -301,16 +310,69 @@ function wrap(c, text, maxW){
   }
   return out;
 }
-// 時段一行放不下時自動拆成兩行
-function drawTimes(c, times, sep, rx, midY, maxW, size, rowH){
-  const one = times.join(sep);
-  const s1 = fit(c, one, maxW, size, 500, SANS, 10);
-  if (s1 >= size*0.8 || times.length < 2){ c.fillText(one, rx, midY + s1*0.36); return; }
-  const h = Math.ceil(times.length/2), l1 = times.slice(0,h).join(sep), l2 = times.slice(h).join(sep);
-  const longer = c.measureText(l1).width >= c.measureText(l2).width ? l1 : l2;
-  const s2 = Math.min(fit(c, longer, maxW, size*0.85, 500, SANS, 12), (rowH-20)/2.4);
-  c.font = `500 ${s2}px ${SANS}`;
-  c.fillText(l1, rx, midY - s2*0.25); c.fillText(l2, rx, midY + s2*0.95);
+// 找出讓「所有時段都放得下」的最大字級
+// mode 'grid'：k = 欄數；mode 'lines'：k = 行數（每行用 sep 串起來）
+function bestTimeLayout(c, times, boxW, boxH, maxFs, mode, sep=' · '){
+  const n = times.length; let best = null;
+  c.font = `500 100px ${SANS}`;
+  const maxK = mode === 'grid' ? Math.min(n, 3) : n;
+  for (let k=1; k<=maxK; k++){
+    let rows, lines = null, unitW;
+    if (mode === 'grid'){
+      rows = Math.ceil(n/k);
+      unitW = (Math.max(...times.map(t=>c.measureText(t).width))/100) * k + (k-1)*0.6;
+    } else {
+      const per = Math.ceil(n/k); lines = [];
+      for (let i=0;i<n;i+=per) lines.push(times.slice(i,i+per).join(sep));
+      rows = lines.length;
+      unitW = Math.max(...lines.map(t=>c.measureText(t).width))/100;
+    }
+    const fs = Math.min(maxFs, boxH/(rows*1.28), boxW/Math.max(unitW, 0.01));
+    if (!best || fs > best.fs + 0.5) best = {fs, k, rows, lines};
+    if (mode === 'lines' && rows < k) break;
+  }
+  return best;
+}
+// 在方框裡畫時段（置中格狀）
+function drawTimeGrid(c, times, bx, by, bw, bh, maxFs, color){
+  if (!times.length) return;
+  const L = bestTimeLayout(c, times, bw, bh, maxFs, 'grid');
+  const lh = L.fs*1.28, top = by + (bh - L.rows*lh)/2;
+  c.font = `500 ${L.fs}px ${SANS}`; c.fillStyle = color; c.textAlign = 'center';
+  times.forEach((t,i)=>{
+    const row = Math.floor(i/L.k), col = i % L.k;
+    const inRow = Math.min(L.k, times.length - row*L.k);
+    const colW = bw / L.k, x0 = bx + (bw - colW*inRow)/2;
+    c.fillText(t, x0 + colW*(col+0.5), top + lh*row + lh/2 + L.fs*0.36);
+  });
+}
+// 在一列的右側畫時段（自動換成多行）
+function drawTimeLines(c, times, sep, rx, midY, bw, bh, maxFs){
+  const L = bestTimeLayout(c, times, bw, bh, maxFs, 'lines', sep);
+  const lh = L.fs*1.25, top = midY - L.rows*lh/2;
+  c.font = `500 ${L.fs}px ${SANS}`;
+  L.lines.forEach((t,i)=> c.fillText(t, rx, top + lh*i + lh/2 + L.fs*0.36));
+}
+function wrapJoin(c, items, sep, maxW){
+  const out = []; let line = '';
+  items.forEach(t=>{
+    const next = line ? line + sep + t : t;
+    if (line && c.measureText(next).width > maxW){ out.push(line); line = t; } else line = next;
+  });
+  if (line) out.push(line);
+  return out;
+}
+// 依每列需要的時段行數分配列高
+function rowHeights(needs, base, avail, maxLh, maxRow){
+  const sumNeed = needs.reduce((a,b)=>a+b,0);
+  let lh = sumNeed ? Math.min(maxLh, (avail - base*needs.length)/sumNeed) : 0;
+  let b = base;
+  if (sumNeed && lh < maxLh*0.55){ b = base*0.8; lh = Math.min(maxLh, (avail - b*needs.length)/sumNeed); }
+  let hs = needs.map(nd => b + nd*Math.max(lh, 0));
+  const tot = hs.reduce((a,b)=>a+b,0);
+  if (tot > avail){ const f = avail/tot; hs = hs.map(h=>h*f); }
+  else { const f = Math.min(avail/tot, maxRow/Math.max(...hs)); hs = hs.map(h=>h*Math.max(1,f)); }
+  return hs;
 }
 function mdLabel(dt){ return `${state.month+1}/${dt.d}`; }
 
@@ -349,8 +411,18 @@ const DRAW = {
     const offset = (new Date(state.year, state.month, 1).getDay() - state.weekStart + 7) % 7;
     const rows = Math.ceil((offset+n)/7);
     const x0 = 50, cw = (W-100)/7, headH = 64;
-    const ch = Math.min(190, (R.h - headH)/rows);
-    const top = R.y + Math.max(0, (R.h - headH - ch*rows)/2);
+    // 每格時段排法：1～3 欄
+    const tc = it => !it || it.mark ? 1 : it.times.length <= 3 ? 1 : it.times.length <= 8 ? 2 : 3;
+    const need = it => !it ? 0 : it.mark ? 1 : state.showTimes ? Math.ceil(it.times.length / tc(it)) : 0;
+    const needs = Array.from({length: rows}, (_, r) => {
+      let m = 0;
+      for (let col=0; col<7; col++){ const d = r*7 + col - offset + 1; if (d>=1 && d<=n) m = Math.max(m, need(map[d])); }
+      return m;
+    });
+    const hs = rowHeights(needs, 74, R.h - headH, 34, 200);
+    const total = hs.reduce((a,b)=>a+b,0);
+    const top = R.y + Math.max(0, (R.h - headH - total)/2);
+    const rowY = []; hs.reduce((y,h,i)=>(rowY[i]=y, y+h), top + headH);
     c.textAlign = 'center';
     for (let i=0;i<7;i++){
       const wd = (i + state.weekStart) % 7;
@@ -361,27 +433,30 @@ const DRAW = {
     const on = onColor(p.accent);
     for (let d=1; d<=n; d++){
       const idx = offset + d - 1, col = idx % 7, row = Math.floor(idx/7);
-      const cx = x0 + col*cw, cy = top + headH + row*ch;
-      const item = map[d];
-      if (item){
+      const cx = x0 + col*cw, cy = rowY[row], ch = hs[row];
+      const it = map[d];
+      const dateFs = Math.min(40, ch*0.42);
+      if (it && it.mark){
+        rr(c, cx+5, cy+5, cw-10, ch-10, 18); c.fillStyle = p.card; c.fill();
+        c.setLineDash([6,6]); c.strokeStyle = alpha(p.ink,.35); c.lineWidth = 2; c.stroke(); c.setLineDash([]);
+        c.textAlign = 'center'; c.fillStyle = alpha(p.ink,.45); c.font = `400 ${dateFs*0.9}px ${NUM}`;
+        c.fillText(d, cx+cw/2, cy + 10 + dateFs*0.95);
+        c.fillStyle = alpha(p.ink,.75);
+        const fs = fit(c, it.mark, cw-22, Math.min(26, (ch - dateFs - 20)*0.8), 700, SANS, 12);
+        c.fillText(it.mark, cx+cw/2, cy + 10 + dateFs*0.95 + (ch - 10 - dateFs*0.95)/2 + fs*0.3);
+      } else if (it){
         rr(c, cx+5, cy+5, cw-10, ch-10, 18); c.fillStyle = p.accent; c.fill();
-        c.fillStyle = on;
-        const times = state.showTimes ? item.times : [];
-        if (!times.length){
-          c.font = `400 52px ${NUM}`; c.fillText(d, cx+cw/2, cy+ch/2+17);
+        c.fillStyle = on; c.textAlign = 'center';
+        if (!state.showTimes || !it.times.length){
+          c.font = `400 ${Math.min(52, ch*0.5)}px ${NUM}`; c.fillText(d, cx+cw/2, cy+ch/2+Math.min(52, ch*0.5)*0.33);
         } else {
-          c.font = `400 38px ${NUM}`; c.fillText(d, cx+cw/2, cy+46);
-          const lh = 29, maxL = Math.max(0, Math.floor((ch - 68)/lh));
-          let show = times.slice(0, maxL);
-          if (times.length > maxL && maxL > 0){ show = times.slice(0, maxL-1); show.push(`+${times.length-maxL+1}`); }
-          show.forEach((t,i)=>{
-            fit(c, t, cw-18, 26, 500, SANS, 15);
-            c.fillText(t, cx+cw/2, cy+80+i*lh);
-          });
+          c.font = `400 ${dateFs}px ${NUM}`; c.fillText(d, cx+cw/2, cy + 8 + dateFs*0.95);
+          const by = cy + 14 + dateFs;
+          drawTimeGrid(c, it.times, cx+10, by, cw-20, cy+ch-10-by, 26, on);
         }
       } else {
-        c.font = `400 40px ${NUM}`; c.fillStyle = alpha(p.ink, .3);
-        c.fillText(d, cx+cw/2, cy+ch/2+14);
+        c.font = `400 ${Math.min(40, ch*0.42)}px ${NUM}`; c.fillStyle = alpha(p.ink, .3); c.textAlign = 'center';
+        c.fillText(d, cx+cw/2, cy+ch/2+Math.min(40, ch*0.42)*0.35);
       }
     }
   },
@@ -390,23 +465,33 @@ const DRAW = {
     const n = dates.length; if (!n) return emptyMsg(c,p,R);
     const cols = n > 10 ? 2 : 1, per = Math.ceil(n/cols), gap = 28;
     const colW = (W - 120 - gap*(cols-1))/cols;
-    const rowH = Math.min(cols===1?130:110, R.h/per);
-    const top = R.y + (R.h - rowH*per)/2;
-    dates.forEach((dt,i)=>{
-      const col = Math.floor(i/per), row = i % per;
-      const x = 60 + col*(colW+gap), y = top + row*rowH;
-      rr(c, x, y+6, colW, rowH-12, 22); c.fillStyle = p.card; c.fill();
-      const fs = Math.min(cols===1?54:44, rowH*0.42), mid = y + rowH/2;
-      c.textAlign = 'left'; c.fillStyle = p.ink; c.font = `400 ${fs}px ${NUM}`;
-      const lbl = mdLabel(dt); c.fillText(lbl, x+28, mid + fs*0.34);
-      let lw = c.measureText(lbl).width;
-      c.fillStyle = p.accent; c.font = `500 ${fs*0.55}px ${SANS}`;
-      const w = `（${WD[dt.wd]}）`; c.fillText(w, x+28+lw+4, mid + fs*0.2);
-      lw += 4 + c.measureText(w).width;
-      if (state.showTimes){
-        c.textAlign = 'right'; c.fillStyle = p.ink;
-        drawTimes(c, dt.times.length ? dt.times : ['可預約'], ' · ', x+colW-28, mid, colW - lw - 80, Math.min(34, rowH*0.3), rowH);
-      }
+    // 時段多的那天給比較高的列
+    const weight = dt => dt.mark || !state.showTimes ? 1 : 1 + Math.max(0, Math.ceil(dt.times.length/(cols===1?4:2)) - 1)*0.45;
+    const colsArr = Array.from({length: cols}, (_, ci) => dates.slice(ci*per, ci*per+per));
+    const unit = Math.min(cols===1?130:110, ...colsArr.map(a => R.h / a.reduce((s,dt)=>s+weight(dt),0)));
+    colsArr.forEach((arr, col) => {
+      const tot = arr.reduce((s,dt)=>s+weight(dt)*unit,0);
+      let y = R.y + (R.h - tot)/2;
+      arr.forEach(dt => {
+        const rowH = weight(dt)*unit, x = 60 + col*(colW+gap);
+        rr(c, x, y+6, colW, rowH-12, 22); c.fillStyle = dt.mark ? alpha(p.ink, .06) : p.card; c.fill();
+        const fs = Math.min(cols===1?54:44, unit*0.42), mid = y + rowH/2;
+        c.textAlign = 'left'; c.fillStyle = dt.mark ? alpha(p.ink,.5) : p.ink; c.font = `400 ${fs}px ${NUM}`;
+        const lbl = mdLabel(dt); c.fillText(lbl, x+28, mid + fs*0.34);
+        let lw = c.measureText(lbl).width;
+        c.fillStyle = dt.mark ? alpha(p.ink,.45) : p.accent; c.font = `500 ${fs*0.55}px ${SANS}`;
+        const w = `（${WD[dt.wd]}）`; c.fillText(w, x+28+lw+4, mid + fs*0.2);
+        lw += 4 + c.measureText(w).width;
+        c.textAlign = 'right';
+        if (dt.mark){
+          c.fillStyle = alpha(p.ink,.65); fit(c, dt.mark, colW - lw - 80, Math.min(32, unit*0.3), 700, SANS, 14);
+          c.fillText(dt.mark, x+colW-28, mid + 11);
+        } else if (state.showTimes){
+          c.fillStyle = p.ink;
+          drawTimeLines(c, dt.times.length ? dt.times : ['可預約'], ' · ', x+colW-28, mid, colW - lw - 70, rowH - 30, Math.min(34, unit*0.3));
+        }
+        y += rowH;
+      });
     });
   },
 
@@ -414,75 +499,86 @@ const DRAW = {
     const n = dates.length; if (!n) return emptyMsg(c,p,R);
     const cols = n > 12 ? 4 : 3, rows = Math.ceil(n/cols), gap = 22;
     const cw = (W - 120 - gap*(cols-1))/cols;
-    const chh = Math.min(330, (R.h - gap*(rows-1))/rows);
-    const top = R.y + (R.h - (chh*rows + gap*(rows-1)))/2;
+    const tcOf = dt => dt.times.length <= 4 ? 1 : 2;
+    const needs = Array.from({length: rows}, (_, r) => Math.max(...dates.slice(r*cols, r*cols+cols).map(dt =>
+      dt.mark ? 1 : state.showTimes ? Math.ceil(Math.max(1, dt.times.length)/tcOf(dt)) : 0)));
+    const hs = rowHeights(needs, 150, R.h - gap*(rows-1), 36, 340);
+    const total = hs.reduce((a,b)=>a+b,0) + gap*(rows-1);
+    let y = R.y + (R.h - total)/2;
+    const rowY = hs.map(h => { const v = y; y += h + gap; return v; });
     dates.forEach((dt,i)=>{
-      const col = i % cols, row = Math.floor(i/cols);
-      // 最後一排置中
+      const col = i % cols, row = Math.floor(i/cols), chh = hs[row];
       const inRow = row === rows-1 ? n - row*cols : cols;
-      const xs = 60 + (cols - inRow)*(cw+gap)/2;
-      const x = xs + col*(cw+gap), y = top + row*(chh+gap);
-      rr(c, x, y, cw, chh, 24); c.fillStyle = p.card; c.fill();
-      c.strokeStyle = alpha(p.accent,.55); c.lineWidth = 2; c.stroke();
+      const x = 60 + (cols - inRow)*(cw+gap)/2 + col*(cw+gap), yy = rowY[row];
+      rr(c, x, yy, cw, chh, 24); c.fillStyle = dt.mark ? alpha(p.ink,.06) : p.card; c.fill();
+      if (dt.mark){ c.setLineDash([8,7]); c.strokeStyle = alpha(p.ink,.35); } else c.strokeStyle = alpha(p.accent,.55);
+      c.lineWidth = 2; c.stroke(); c.setLineDash([]);
       c.textAlign = 'center';
-      const small = chh < 200;
-      c.fillStyle = p.accent; c.font = `500 ${small?22:26}px ${SANS}`;
-      c.fillText(`${state.month+1}月 · 週${WD[dt.wd]}`, x+cw/2, y + (small?34:44));
-      c.fillStyle = p.ink; const ds = small ? 56 : 84; c.font = `400 ${ds}px ${NUM}`;
-      c.fillText(dt.d, x+cw/2, y + (small?34:44) + ds*0.95);
-      if (state.showTimes){
-        const startY = y + (small?34:44) + ds*0.95 + (small?32:40), lh = small?28:34;
-        const maxL = Math.max(0, Math.floor((y + chh - 14 - startY)/lh) + 1);
-        const times = dt.times.length ? dt.times : ['可預約'];
-        let show = times.slice(0, maxL);
-        if (times.length > maxL && maxL > 0){ show = times.slice(0, maxL-1); show.push(`+${times.length-maxL+1}`); }
-        if (maxL <= 1 && times.length > 1){ c.fillStyle = alpha(p.ink,.85); drawTimes(c, times, ' ', x+cw/2, startY - 8, cw-24, small?24:28, Math.max(56, y+chh-startY+30)); return; }
-        show.forEach((t,j)=>{ c.fillStyle = alpha(p.ink,.85); fit(c, t, cw-24, small?24:28, 500, SANS, 14); c.fillText(t, x+cw/2, startY + j*lh); });
+      const small = chh < 210, lblY = yy + (small?32:42), ds = small ? 54 : 80;
+      c.fillStyle = dt.mark ? alpha(p.ink,.5) : p.accent; c.font = `500 ${small?22:26}px ${SANS}`;
+      c.fillText(`${state.month+1}月 · 週${WD[dt.wd]}`, x+cw/2, lblY);
+      c.fillStyle = dt.mark ? alpha(p.ink,.5) : p.ink; c.font = `400 ${ds}px ${NUM}`;
+      const dateBase = lblY + ds*0.95; c.fillText(dt.d, x+cw/2, dateBase);
+      const by = dateBase + 12, bh = yy + chh - 14 - by;
+      if (dt.mark){
+        c.fillStyle = alpha(p.ink,.75); const fs = fit(c, dt.mark, cw-30, Math.min(32, bh*0.7), 700, SANS, 14);
+        c.fillText(dt.mark, x+cw/2, by + bh/2 + fs*0.36);
+      } else if (state.showTimes){
+        drawTimeGrid(c, dt.times.length ? dt.times : ['可預約'], x+12, by, cw-24, bh, small?26:30, alpha(p.ink,.85));
       }
     });
   },
 
   pills(c, dates, R, p){
     const n = dates.length; if (!n) return emptyMsg(c,p,R);
-    const items = dates.map(dt => ({a: `${mdLabel(dt)}（${WD[dt.wd]}）`, b: state.showTimes && dt.times.length ? dt.times.join(' · ') : ''}));
+    const items = dates.map(dt => ({a: `${mdLabel(dt)}（${WD[dt.wd]}）`, mark: dt.mark,
+      times: dt.mark ? [dt.mark] : (state.showTimes ? dt.times : [])}));
     const maxW = W - 120;
-    let fs = 40, lines;
     const layout = fs => {
-      const padX = fs*0.9, gap = fs*0.45, h = fs*1.9;
-      const ls = []; let cur = [], cw = 0;
+      const padX = fs*0.9, gap = fs*0.45, h = fs*1.9, lh = fs*1.3;
+      const ls = []; let cur = [], cw = 0, lineH = 0;
       items.forEach(it=>{
         c.font = `700 ${fs}px ${SANS}`; const wa = c.measureText(it.a).width;
-        c.font = `500 ${fs}px ${SANS}`; const wb = it.b ? c.measureText(it.b).width + fs*0.5 : 0;
-        const w = Math.min(maxW, wa + wb + padX*2);
-        if (cw + w > maxW && cur.length){ ls.push({cur, cw: cw-gap}); cur = []; cw = 0; }
-        cur.push({it, w, wa}); cw += w + gap;
+        c.font = `${it.mark?700:500} ${fs}px ${SANS}`;
+        const b = it.times.join(' · '), wb = b ? c.measureText(b).width : 0;
+        let w, ih, blines = null;
+        if (!b){ w = wa + padX*2; ih = h; }
+        else if (wa + fs*0.5 + wb + padX*2 <= maxW){ w = wa + fs*0.5 + wb + padX*2; ih = h; }
+        else { // 太長：日期一行，時段換行顯示
+          blines = wrapJoin(c, it.times, ' · ', maxW - padX*2);
+          w = Math.max(wa, ...blines.map(l=>c.measureText(l).width)) + padX*2; ih = h + blines.length*lh;
+        }
+        if (cw + w > maxW && cur.length){ ls.push({cur, cw: cw-gap, h: lineH}); cur = []; cw = 0; lineH = 0; }
+        cur.push({it, w, wa, ih, b, blines}); cw += w + gap; lineH = Math.max(lineH, ih);
       });
-      if (cur.length) ls.push({cur, cw: cw-gap});
-      return {ls, h, gap, padX, total: ls.length*h + (ls.length-1)*gap};
+      if (cur.length) ls.push({cur, cw: cw-gap, h: lineH});
+      return {ls, h, lh, gap, padX, total: ls.reduce((s,l)=>s+l.h,0) + (ls.length-1)*gap};
     };
-    let L = layout(fs);
-    while (L.total > R.h && fs > 18){ fs -= 2; L = layout(fs); }
+    let fs = 40, L = layout(fs);
+    while (L.total > R.h && fs > 16){ fs -= 1; L = layout(fs); }
     let y = R.y + (R.h - L.total)/2;
     const on = onColor(p.accent);
-    L.ls.forEach((ln, li)=>{
+    let k = 0;
+    L.ls.forEach(ln=>{
       let x = (W - ln.cw)/2;
-      ln.cur.forEach(({it,w,wa}, k)=>{
-        const filled = (li + k) % 2 === 0;
-        rr(c, x, y, w, L.h, L.h/2);
-        c.fillStyle = filled ? p.accent : p.card; c.fill();
-        if (!filled){ c.strokeStyle = p.accent; c.lineWidth = 2.5; c.stroke(); }
-        c.textAlign = 'left';
-        c.fillStyle = filled ? on : p.accent; c.font = `700 ${fs}px ${SANS}`;
-        c.fillText(it.a, x + L.padX, y + L.h/2 + fs*0.36);
-        if (it.b){
-          c.fillStyle = filled ? on : p.ink; c.font = `500 ${fs}px ${SANS}`;
-          const room = w - L.padX*2 - wa - fs*0.5;
-          fit(c, it.b, room, fs, 500, SANS, 12);
-          c.fillText(it.b, x + L.padX + wa + fs*0.5, y + L.h/2 + fs*0.36);
-        }
+      ln.cur.forEach(({it,w,wa,ih,b,blines})=>{
+        const yy = y + (ln.h - ih)/2;
+        const filled = !it.mark && (k++ % 2 === 0);
+        rr(c, x, yy, w, ih, L.h/2);
+        c.fillStyle = it.mark ? alpha(p.ink,.07) : filled ? p.accent : p.card; c.fill();
+        if (it.mark){ c.setLineDash([7,6]); c.strokeStyle = alpha(p.ink,.4); c.lineWidth = 2; c.stroke(); c.setLineDash([]); }
+        else if (!filled){ c.strokeStyle = p.accent; c.lineWidth = 2.5; c.stroke(); }
+        const tc = it.mark ? alpha(p.ink,.55) : filled ? on : p.accent;
+        const bc = it.mark ? alpha(p.ink,.8) : filled ? on : p.ink;
+        c.textAlign = 'left'; c.fillStyle = tc; c.font = `700 ${fs}px ${SANS}`;
+        const base = yy + L.h/2 + fs*0.36;
+        c.fillText(it.a, x + L.padX, base);
+        c.fillStyle = bc; c.font = `${it.mark?700:500} ${fs}px ${SANS}`;
+        if (blines) blines.forEach((l,j)=> c.fillText(l, x + L.padX, base + (j+1)*L.lh));
+        else if (b) c.fillText(b, x + L.padX + wa + fs*0.5, base);
         x += w + L.gap;
       });
-      y += L.h + L.gap;
+      y += ln.h + L.gap;
     });
   },
 
@@ -490,23 +586,32 @@ const DRAW = {
     const n = dates.length; if (!n) return emptyMsg(c,p,R);
     const cols = n > 9 ? 2 : 1, per = Math.ceil(n/cols), gap = 50;
     const colW = (W - 140 - gap*(cols-1))/cols;
-    const rowH = Math.min(120, R.h/per);
-    const top = R.y + (R.h - rowH*per)/2;
-    dates.forEach((dt,i)=>{
-      const col = Math.floor(i/per), row = i % per;
-      const x = 70 + col*(colW+gap), y = top + row*rowH;
-      c.strokeStyle = alpha(p.ink, .22); c.lineWidth = 1.5;
-      c.beginPath(); c.moveTo(x, y+rowH); c.lineTo(x+colW, y+rowH); c.stroke();
-      const fs = Math.min(64, rowH*0.6), base = y + rowH/2 + fs*0.35;
-      c.textAlign = 'left'; c.fillStyle = p.ink; c.font = `400 ${fs}px ${NUM}`;
-      c.fillText(pad(dt.d), x, base);
-      const nw = c.measureText(pad(dt.d)).width;
-      c.fillStyle = p.accent; c.font = `500 ${fs*0.42}px ${SERIF}`;
-      c.fillText(WD[dt.wd], x + nw + 12, base);
-      if (state.showTimes){
-        c.textAlign = 'right'; c.fillStyle = alpha(p.ink, .85);
-        drawTimes(c, dt.times.length ? dt.times : ['open'], '  ', x+colW, y + rowH/2, colW - nw - 80, Math.min(32, rowH*0.3), rowH);
-      }
+    const weight = dt => dt.mark || !state.showTimes ? 1 : 1 + Math.max(0, Math.ceil(dt.times.length/(cols===1?4:2)) - 1)*0.45;
+    const colsArr = Array.from({length: cols}, (_, ci) => dates.slice(ci*per, ci*per+per));
+    const unit = Math.min(120, ...colsArr.map(a => R.h / a.reduce((s,dt)=>s+weight(dt),0)));
+    colsArr.forEach((arr, col) => {
+      const tot = arr.reduce((s,dt)=>s+weight(dt)*unit,0);
+      let y = R.y + (R.h - tot)/2;
+      arr.forEach(dt => {
+        const rowH = weight(dt)*unit, x = 70 + col*(colW+gap);
+        c.strokeStyle = alpha(p.ink, .22); c.lineWidth = 1.5;
+        c.beginPath(); c.moveTo(x, y+rowH); c.lineTo(x+colW, y+rowH); c.stroke();
+        const fs = Math.min(64, unit*0.62), base = y + rowH/2 + fs*0.35;
+        c.textAlign = 'left'; c.fillStyle = dt.mark ? alpha(p.ink,.4) : p.ink; c.font = `400 ${fs}px ${NUM}`;
+        c.fillText(pad(dt.d), x, base);
+        const nw = c.measureText(pad(dt.d)).width;
+        c.fillStyle = dt.mark ? alpha(p.ink,.4) : p.accent; c.font = `500 ${fs*0.42}px ${SERIF}`;
+        c.fillText(WD[dt.wd], x + nw + 12, base);
+        c.textAlign = 'right';
+        if (dt.mark){
+          c.fillStyle = alpha(p.ink,.6); fit(c, dt.mark, colW - nw - 60, Math.min(32, unit*0.45), 700, SERIF, 14);
+          c.fillText(dt.mark, x+colW, y + rowH/2 + 10);
+        } else if (state.showTimes){
+          c.fillStyle = alpha(p.ink, .85);
+          drawTimeLines(c, dt.times.length ? dt.times : ['open'], '  ', x+colW, y + rowH/2, colW - nw - 50, rowH - 12, Math.min(32, unit*0.45));
+        }
+        y += rowH;
+      });
     });
   },
 };
@@ -544,7 +649,7 @@ function render(){
   const notesH = lines.length ? lines.length*NOTE_LH + NOTE_PAD*2 - (NOTE_LH-NOTE_FS) : 0;
   const notesTop = notesBottom - notesH;
 
-  const bodyTop = state.template === 'editorial' ? drawHeaderEditorial(c, p, dates.length) : drawHeaderCenter(c, p);
+  const bodyTop = state.template === 'editorial' ? drawHeaderEditorial(c, p, dates.filter(d=>!d.mark).length) : drawHeaderCenter(c, p);
   const bodyBottom = lines.length ? notesTop - 40 : notesBottom;
   DRAW[state.template](c, dates, {y: bodyTop, h: bodyBottom - bodyTop}, p);
 
@@ -575,7 +680,7 @@ let fontKey = '';
 function ensureFonts(){
   if (!document.fonts || !document.fonts.load) return;
   const txt = '0123456789/:·+（）月日一二三四五六週可預約空檔在左邊曆點選期DAYSOPEN ' + EN_MONTH.join('') +
-    state.title + state.subtitle + state.notes + state.handle + CREDIT + Object.values(state.slots).flat().join('');
+    state.title + state.subtitle + state.notes + state.handle + CREDIT + Object.values(state.slots).flat().join('') + Object.values(state.marks).join('');
   if (txt === fontKey) return;
   fontKey = txt;
   Promise.all(FONT_SPECS.map(f => document.fonts.load(f, txt).catch(()=>{}))).then(()=>{ if (fontKey === txt) requestAnimationFrame(render); });
@@ -610,63 +715,101 @@ function renderCal(){
   for (let d=1; d<=n; d++){
     const k = dkey(state.year, state.month, d), b = document.createElement('button');
     b.type = 'button'; b.textContent = d;
-    if (state.slots[k]){ b.classList.add('has'); if (state.slots[k].length){ const s=document.createElement('span'); s.className='cnt'; s.textContent=state.slots[k].length; b.appendChild(s);} }
+    if (state.slots[k]){
+      b.classList.add('has');
+      if (state.slots[k].length){ const s=document.createElement('span'); s.className='cnt'; s.textContent=state.slots[k].length; b.appendChild(s); }
+    } else if (state.marks[k]){
+      b.classList.add('mark'); const s=document.createElement('span'); s.className='mk'; s.textContent = state.marks[k]; b.appendChild(s);
+    }
     if (state.focus === k) b.classList.add('focus');
     b.onclick = () => {
       if (state.focus === k && state.slots[k] && !state.slots[k].length){ delete state.slots[k]; }      // 再點一次取消
-      else { state.focus = k; if (!state.slots[k]) state.slots[k] = []; }
-      renderCal(); renderDay(); changed();
+      else { state.focus = k; if (!state.slots[k] && !state.marks[k]) state.slots[k] = []; }
+      renderCal(); changed();
     };
     el.appendChild(b);
   }
   renderDay();
 }
 
+function setStatus(k, label){
+  if (label === null){ delete state.marks[k]; if (!state.slots[k]) state.slots[k] = []; }
+  else { delete state.slots[k]; state.marks[k] = label; }
+  renderCal(); changed();
+}
+
 function renderDay(){
   const el = $('dayPanel'), k = state.focus;
   if (!k || !k.startsWith(`${state.year}-${pad(state.month+1)}-`)){
-    el.innerHTML = '<div class="sub">點月曆上的日期 → 變成可預約；再點一下常用時段就會加上去。<br>不加時段＝整天可約。同一天再點一次可取消。</div>';
+    el.innerHTML = '<div class="sub">點月曆上的日期 → 變成可預約；再點常用時段加上去（不加＝整天可約）。<br>想標示休假、進修、教學日，點日期後在下面選。</div>';
     return;
   }
   const d = +k.slice(-2), wd = new Date(state.year, state.month, d).getDay();
+  const mark = state.marks[k], avail = !!state.slots[k];
   const times = state.slots[k] || [];
   el.innerHTML = `
-    <div class="ttl">${state.month+1}/${d}（${WD[wd]}）${state.slots[k] ? '' : '<span class="sub">— 尚未設為空檔</span>'}</div>
-    <div class="sub" style="margin-bottom:6px">點選加入 / 取消時段</div>
-    <div class="row" id="presetChips"></div>
-    <div class="row" style="margin-top:10px">
-      <input type="text" id="customTime" placeholder="自訂，例如 14:30 或 晚上" style="flex:1;min-width:140px">
-      <button class="btn sm accent" id="addTime">新增</button>
+    <div class="ttl">${state.month+1}/${d}（${WD[wd]}）</div>
+    <div class="sub" style="margin-bottom:6px">這天是：</div>
+    <div class="row" id="statusChips"></div>
+    <div class="row" style="margin-top:8px">
+      <input type="text" id="customMark" placeholder="自訂標記，例如 外出服務" style="flex:1;min-width:140px">
+      <button class="btn sm" id="addMark">設為這個</button>
     </div>
-    <div class="row" id="curTimes" style="margin-top:10px"></div>
+    <div id="timeArea" ${avail ? '' : 'hidden'}>
+      <div class="sub" style="margin:14px 0 6px">點選加入 / 取消時段（全部都會顯示在圖上）</div>
+      <div class="row" id="presetChips"></div>
+      <div class="row" style="margin-top:10px">
+        <input type="text" id="customTime" placeholder="自訂，例如 14:30 或 晚上" style="flex:1;min-width:140px">
+        <button class="btn sm accent" id="addTime">新增</button>
+      </div>
+      <div class="row" id="curTimes" style="margin-top:10px"></div>
+    </div>
     <div class="row" style="margin-top:12px">
       <button class="btn sm" id="copyWd">套用到本月每個週${WD[wd]}</button>
-      <button class="btn sm ghost danger" id="rmDay">移除這天</button>
+      <button class="btn sm ghost danger" id="rmDay">清除這天</button>
     </div>`;
-  const pc = $('presetChips');
-  state.presets.forEach(t=>{
-    const b = document.createElement('button'); b.type='button'; b.className = 'chip' + (times.includes(t)?' on':''); b.textContent = t;
-    b.onclick = () => { toggleTime(k, t); };
-    pc.appendChild(b);
-  });
-  const ct = $('curTimes');
-  sortTimes(times).filter(t=>!state.presets.includes(t)).forEach(t=>{
-    const b = document.createElement('button'); b.type='button'; b.className='chip on'; b.innerHTML = `${escapeHtml(t)}<span class="x">×</span>`;
-    b.onclick = () => toggleTime(k, t); ct.appendChild(b);
-  });
-  const add = () => { const v = $('customTime').value.trim(); if (!v) return; if (!(state.slots[k]||[]).includes(v)) toggleTime(k, v); };
-  $('addTime').onclick = add;
-  $('customTime').onkeydown = e => { if (e.key === 'Enter'){ e.preventDefault(); add(); } };
-  $('rmDay').onclick = () => { delete state.slots[k]; state.focus = null; renderCal(); changed(); };
+  const sc = $('statusChips');
+  const mk = (label, on, fn, cls='') => { const b = document.createElement('button'); b.type='button'; b.className = 'chip ' + cls + (on?' on':''); b.textContent = label; b.onclick = fn; sc.appendChild(b); };
+  mk('可預約', avail, () => setStatus(k, null));
+  const labels = [...state.markPresets]; if (mark && !labels.includes(mark)) labels.push(mark);
+  labels.forEach(l => mk(l, mark === l, () => setStatus(k, l), 'mk'));
+  const addMark = () => {
+    const v = $('customMark').value.trim(); if (!v) return;
+    if (!state.markPresets.includes(v)){ state.markPresets.push(v); $('markPresets').value = state.markPresets.join(', '); }
+    setStatus(k, v);
+  };
+  $('addMark').onclick = addMark;
+  $('customMark').onkeydown = e => { if (e.key === 'Enter'){ e.preventDefault(); addMark(); } };
+  if (avail){
+    const pc = $('presetChips');
+    state.presets.forEach(t=>{
+      const b = document.createElement('button'); b.type='button'; b.className = 'chip' + (times.includes(t)?' on':''); b.textContent = t;
+      b.onclick = () => toggleTime(k, t); pc.appendChild(b);
+    });
+    const ct = $('curTimes');
+    sortTimes(times).filter(t=>!state.presets.includes(t)).forEach(t=>{
+      const b = document.createElement('button'); b.type='button'; b.className='chip on'; b.innerHTML = `${escapeHtml(t)}<span class="x">×</span>`;
+      b.onclick = () => toggleTime(k, t); ct.appendChild(b);
+    });
+    const add = () => { const v = $('customTime').value.trim(); if (!v) return; if (!times.includes(v)) toggleTime(k, v); };
+    $('addTime').onclick = add;
+    $('customTime').onkeydown = e => { if (e.key === 'Enter'){ e.preventDefault(); add(); } };
+  }
+  $('rmDay').onclick = () => { delete state.slots[k]; delete state.marks[k]; state.focus = null; renderCal(); changed(); };
   $('copyWd').onclick = () => {
-    const src = [...(state.slots[k]||[])]; let c = 0;
+    let c = 0;
     for (let i=1;i<=daysIn(state.year,state.month);i++){
-      if (new Date(state.year,state.month,i).getDay() === wd){ state.slots[dkey(state.year,state.month,i)] = [...src]; c++; }
+      if (new Date(state.year,state.month,i).getDay() !== wd) continue;
+      const kk = dkey(state.year,state.month,i);
+      delete state.slots[kk]; delete state.marks[kk];
+      if (mark) state.marks[kk] = mark; else state.slots[kk] = [...times];
+      c++;
     }
     renderCal(); changed(); toast(`已套用到 ${c} 個週${WD[wd]}`);
   };
 }
 function toggleTime(k, t){
+  delete state.marks[k];
   const arr = state.slots[k] || (state.slots[k] = []);
   const i = arr.indexOf(t); if (i >= 0) arr.splice(i,1); else arr.push(t);
   renderCal(); changed();
@@ -729,8 +872,10 @@ function parsePaste(){
     if (!m) return;
     const d = +m[2]; if (d < 1 || d > daysIn(state.year, state.month)) return;
     const rest = m[3].replace(/^[:：\-]\s*/,'');
-    const times = rest.split(/[\s,，、;；]+/).map(s=>s.trim()).filter(s=>s && !/^(整天|全天|all)$/i.test(s));
-    state.slots[dkey(state.year,state.month,d)] = times; c++;
+    const kk = dkey(state.year,state.month,d), word = rest.trim();
+    delete state.slots[kk]; delete state.marks[kk]; c++;
+    if (word && state.markPresets.includes(word)){ state.marks[kk] = word; return; }
+    state.slots[kk] = rest.split(/[\s,，、;；]+/).map(s=>s.trim()).filter(s=>s && !/^(整天|全天|all)$/i.test(s));
   });
   renderCal(); changed(); toast(c ? `已加入 ${c} 天` : '沒有讀到日期，格式像「5 14:00 19:00」');
 }
@@ -766,11 +911,14 @@ $('weekStart').onchange = () => { state.weekStart = +$('weekStart').value; rende
 
 $('presets').value = state.presets.join(', ');
 $('presets').oninput = () => { state.presets = $('presets').value.split(/[,，、\s]+/).map(s=>s.trim()).filter(Boolean); renderDay(); save(); };
+$('markPresets').value = state.markPresets.join(', ');
+$('markPresets').oninput = () => { state.markPresets = $('markPresets').value.split(/[,，、]+/).map(s=>s.trim()).filter(Boolean); renderDay(); save(); };
 $('pasteApply').onclick = parsePaste;
 $('clearMonth').onclick = () => {
-  if (!confirm(`確定清空 ${state.month+1} 月所有空檔？`)) return;
+  if (!confirm(`確定清空 ${state.month+1} 月所有空檔和標記？`)) return;
   const pre = `${state.year}-${pad(state.month+1)}-`;
   Object.keys(state.slots).forEach(k => k.startsWith(pre) && delete state.slots[k]);
+  Object.keys(state.marks).forEach(k => k.startsWith(pre) && delete state.marks[k]);
   state.focus = null; renderCal(); changed();
 };
 
@@ -781,6 +929,7 @@ const _setMonth = setMonth;
 setMonth = function(y,m){ _setMonth(y,m); titleEl.placeholder = autoTitle(); if (state.titleAuto) titleEl.value = ''; };
 
 $('showTimes').checked = state.showTimes; $('showTimes').onchange = e => { state.showTimes = e.target.checked; changed(); };
+$('showMarks').checked = state.showMarks; $('showMarks').onchange = e => { state.showMarks = e.target.checked; changed(); };
 $('showCredit').checked = state.showCredit; $('showCredit').onchange = e => { state.showCredit = e.target.checked; changed(); };
 $('inkColor').oninput = e => { state.ink = e.target.value; changed(); };
 $('accentColor').oninput = e => { state.accent = e.target.value; changed(); };
