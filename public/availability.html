@@ -7,7 +7,7 @@
 <title>空檔預約圖產生器</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:wght@500;600;700&family=DM+Serif+Display&family=Noto+Sans+TC:wght@400;500;700&family=Noto+Serif+TC:wght@500;700&display=swap" rel="stylesheet">
+<link href="https://fonts.googleapis.com/css2?family=Noto+Sans+TC:wght@400;500;700&family=Noto+Serif+TC:wght@500;700&display=swap" rel="stylesheet">
 <style>
   :root{
     --bg:#FBF7F2; --panel:#ffffff; --line:#ded4cc; --ink:#4a3b34; --muted:#8f8178;
@@ -156,6 +156,8 @@
     <div class="card">
       <h2><span class="n">5</span>風格與背景</h2>
       <div class="pals" id="pals"></div>
+      <label class="f">字體（整張圖統一）</label>
+      <select id="font"><option value="sans">黑體｜簡潔好讀</option><option value="serif">明體｜優雅質感</option></select>
       <div class="row" style="margin-top:12px">
         <span class="sub">文字色</span><input type="color" id="inkColor">
         <span class="sub" style="margin-left:8px">重點色</span><input type="color" id="accentColor">
@@ -189,11 +191,12 @@ const CREDIT = 'template by Hsin-ee Studio';
 const W = 1080, H = 1920;
 const WD = ['日','一','二','三','四','五','六'];
 const EN_MONTH = ['JANUARY','FEBRUARY','MARCH','APRIL','MAY','JUNE','JULY','AUGUST','SEPTEMBER','OCTOBER','NOVEMBER','DECEMBER'];
-const SERIF = '"Noto Serif TC", serif';
-const SANS = '"Noto Sans TC", sans-serif';
-const LATIN = '"Cormorant Garamond", "Noto Serif TC", serif';
-const NUM = '"DM Serif Display", "Noto Serif TC", serif';
-const FONT_SPECS = [`700 40px ${SERIF}`, `500 40px ${SANS}`, `700 40px ${SANS}`, `600 40px "Cormorant Garamond"`, `700 40px "Cormorant Garamond"`, `400 40px "DM Serif Display"`];
+const FONTS = {
+  sans:  {name:'黑體', family:'"Noto Sans TC", sans-serif'},
+  serif: {name:'明體', family:'"Noto Serif TC", serif'},
+};
+let FONT = FONTS.sans.family;
+const MX = 100;   // 左右留白
 const STORE = 'availability-maker-v1';
 
 const PALETTES = {
@@ -225,7 +228,7 @@ const DEFAULT = {
   notes: '・私訊告知想預約的日期與項目\n・訂金確認後才算預約成功\n・遲到 15 分鐘以上需重新安排',
   handle: '@your_ig ｜ 私訊預約',
   palette: 'cream', ink: null, accent: null,
-  bg: null, overlay: 0.55, bgPos: 0.5, showCredit: true,
+  bg: null, overlay: 0.55, bgPos: 0.5, showCredit: true, font: 'sans',
 };
 let state = Object.assign({}, DEFAULT);
 try { Object.assign(state, JSON.parse(localStorage.getItem(STORE) || '{}')); } catch(e){}
@@ -314,7 +317,8 @@ function wrap(c, text, maxW){
 // mode 'grid'：k = 欄數；mode 'lines'：k = 行數（每行用 sep 串起來）
 function bestTimeLayout(c, times, boxW, boxH, maxFs, mode, sep=' · '){
   const n = times.length; let best = null;
-  c.font = `500 100px ${SANS}`;
+  boxW = Math.max(boxW, 10); boxH = Math.max(boxH, 10);
+  c.font = `500 100px ${FONT}`;
   const maxK = mode === 'grid' ? Math.min(n, 3) : n;
   for (let k=1; k<=maxK; k++){
     let rows, lines = null, unitW;
@@ -327,7 +331,7 @@ function bestTimeLayout(c, times, boxW, boxH, maxFs, mode, sep=' · '){
       rows = lines.length;
       unitW = Math.max(...lines.map(t=>c.measureText(t).width))/100;
     }
-    const fs = Math.min(maxFs, boxH/(rows*1.28), boxW/Math.max(unitW, 0.01));
+    const fs = Math.max(8, Math.min(maxFs, boxH/(rows*1.28), boxW/Math.max(unitW, 0.01)));
     if (!best || fs > best.fs + 0.5) best = {fs, k, rows, lines};
     if (mode === 'lines' && rows < k) break;
   }
@@ -338,7 +342,7 @@ function drawTimeGrid(c, times, bx, by, bw, bh, maxFs, color){
   if (!times.length) return;
   const L = bestTimeLayout(c, times, bw, bh, maxFs, 'grid');
   const lh = L.fs*1.28, top = by + (bh - L.rows*lh)/2;
-  c.font = `500 ${L.fs}px ${SANS}`; c.fillStyle = color; c.textAlign = 'center';
+  c.font = `500 ${L.fs}px ${FONT}`; c.fillStyle = color; c.textAlign = 'center';
   times.forEach((t,i)=>{
     const row = Math.floor(i/L.k), col = i % L.k;
     const inRow = Math.min(L.k, times.length - row*L.k);
@@ -350,7 +354,7 @@ function drawTimeGrid(c, times, bx, by, bw, bh, maxFs, color){
 function drawTimeLines(c, times, sep, rx, midY, bw, bh, maxFs){
   const L = bestTimeLayout(c, times, bw, bh, maxFs, 'lines', sep);
   const lh = L.fs*1.25, top = midY - L.rows*lh/2;
-  c.font = `500 ${L.fs}px ${SANS}`;
+  c.font = `500 ${L.fs}px ${FONT}`;
   L.lines.forEach((t,i)=> c.fillText(t, rx, top + lh*i + lh/2 + L.fs*0.36));
 }
 function wrapJoin(c, items, sep, maxW){
@@ -389,18 +393,18 @@ function drawBg(c, p){
 }
 function drawHeaderCenter(c, p){
   c.textAlign = 'center'; c.textBaseline = 'alphabetic';
-  c.fillStyle = p.accent; c.font = `600 34px ${LATIN}`;
-  spaced(c, (state.subtitle || `${EN_MONTH[state.month]} ${state.year}`).toUpperCase(), W/2, 270, 9);
+  c.fillStyle = p.accent; c.font = `600 34px ${FONT}`;
+  spaced(c, (state.subtitle || `${EN_MONTH[state.month]} ${state.year}`).toUpperCase(), W/2, 310, 9);
   c.fillStyle = p.ink;
   const t = state.title || autoTitle();
-  const s = fit(c, t, 940, 92, 700, SERIF, 40);
-  c.fillText(t, W/2, 270 + 30 + s);
+  const s = fit(c, t, W - 2*MX, 86, 700, FONT, 40);
+  c.fillText(t, W/2, 310 + 26 + s);
   c.strokeStyle = alpha(p.accent, .8); c.lineWidth = 2;
-  c.beginPath(); c.moveTo(W/2-50, 425); c.lineTo(W/2+50, 425); c.stroke();
-  return 470;
+  c.beginPath(); c.moveTo(W/2-50, 460); c.lineTo(W/2+50, 460); c.stroke();
+  return 505;
 }
 function emptyMsg(c, p, R){
-  c.textAlign='center'; c.fillStyle = alpha(p.ink,.45); c.font = `500 36px ${SANS}`;
+  c.textAlign='center'; c.fillStyle = alpha(p.ink,.45); c.font = `500 36px ${FONT}`;
   c.fillText('在左邊月曆點選空檔日期', W/2, R.y + R.h/2);
 }
 
@@ -410,7 +414,7 @@ const DRAW = {
     const n = daysIn(state.year, state.month);
     const offset = (new Date(state.year, state.month, 1).getDay() - state.weekStart + 7) % 7;
     const rows = Math.ceil((offset+n)/7);
-    const x0 = 50, cw = (W-100)/7, headH = 64;
+    const x0 = MX - 10, cw = (W - 2*MX + 20)/7, headH = 64;
     // 每格時段排法：1～3 欄
     const tc = it => !it || it.mark ? 1 : it.times.length <= 3 ? 1 : it.times.length <= 8 ? 2 : 3;
     const need = it => !it ? 0 : it.mark ? 1 : state.showTimes ? Math.ceil(it.times.length / tc(it)) : 0;
@@ -426,7 +430,7 @@ const DRAW = {
     c.textAlign = 'center';
     for (let i=0;i<7;i++){
       const wd = (i + state.weekStart) % 7;
-      c.font = `500 28px ${SANS}`;
+      c.font = `500 28px ${FONT}`;
       c.fillStyle = alpha(p.ink, wd===0||wd===6 ? .85 : .55);
       c.fillText(WD[wd], x0 + cw*i + cw/2, top + 40);
     }
@@ -439,23 +443,23 @@ const DRAW = {
       if (it && it.mark){
         rr(c, cx+5, cy+5, cw-10, ch-10, 18); c.fillStyle = p.card; c.fill();
         c.setLineDash([6,6]); c.strokeStyle = alpha(p.ink,.35); c.lineWidth = 2; c.stroke(); c.setLineDash([]);
-        c.textAlign = 'center'; c.fillStyle = alpha(p.ink,.45); c.font = `400 ${dateFs*0.9}px ${NUM}`;
+        c.textAlign = 'center'; c.fillStyle = alpha(p.ink,.45); c.font = `700 ${dateFs*0.9}px ${FONT}`;
         c.fillText(d, cx+cw/2, cy + 10 + dateFs*0.95);
         c.fillStyle = alpha(p.ink,.75);
-        const fs = fit(c, it.mark, cw-22, Math.min(26, (ch - dateFs - 20)*0.8), 700, SANS, 12);
+        const fs = fit(c, it.mark, cw-22, Math.min(26, (ch - dateFs - 20)*0.8), 700, FONT, 12);
         c.fillText(it.mark, cx+cw/2, cy + 10 + dateFs*0.95 + (ch - 10 - dateFs*0.95)/2 + fs*0.3);
       } else if (it){
         rr(c, cx+5, cy+5, cw-10, ch-10, 18); c.fillStyle = p.accent; c.fill();
         c.fillStyle = on; c.textAlign = 'center';
         if (!state.showTimes || !it.times.length){
-          c.font = `400 ${Math.min(52, ch*0.5)}px ${NUM}`; c.fillText(d, cx+cw/2, cy+ch/2+Math.min(52, ch*0.5)*0.33);
+          c.font = `700 ${Math.min(52, ch*0.5)}px ${FONT}`; c.fillText(d, cx+cw/2, cy+ch/2+Math.min(52, ch*0.5)*0.33);
         } else {
-          c.font = `400 ${dateFs}px ${NUM}`; c.fillText(d, cx+cw/2, cy + 8 + dateFs*0.95);
+          c.font = `700 ${dateFs}px ${FONT}`; c.fillText(d, cx+cw/2, cy + 8 + dateFs*0.95);
           const by = cy + 14 + dateFs;
           drawTimeGrid(c, it.times, cx+10, by, cw-20, cy+ch-10-by, 26, on);
         }
       } else {
-        c.font = `400 ${Math.min(40, ch*0.42)}px ${NUM}`; c.fillStyle = alpha(p.ink, .3); c.textAlign = 'center';
+        c.font = `700 ${Math.min(40, ch*0.42)}px ${FONT}`; c.fillStyle = alpha(p.ink, .3); c.textAlign = 'center';
         c.fillText(d, cx+cw/2, cy+ch/2+Math.min(40, ch*0.42)*0.35);
       }
     }
@@ -464,7 +468,7 @@ const DRAW = {
   list(c, dates, R, p){
     const n = dates.length; if (!n) return emptyMsg(c,p,R);
     const cols = n > 10 ? 2 : 1, per = Math.ceil(n/cols), gap = 28;
-    const colW = (W - 120 - gap*(cols-1))/cols;
+    const colW = (W - 2*MX - gap*(cols-1))/cols;
     // 時段多的那天給比較高的列
     const weight = dt => dt.mark || !state.showTimes ? 1 : 1 + Math.max(0, Math.ceil(dt.times.length/(cols===1?4:2)) - 1)*0.45;
     const colsArr = Array.from({length: cols}, (_, ci) => dates.slice(ci*per, ci*per+per));
@@ -473,18 +477,18 @@ const DRAW = {
       const tot = arr.reduce((s,dt)=>s+weight(dt)*unit,0);
       let y = R.y + (R.h - tot)/2;
       arr.forEach(dt => {
-        const rowH = weight(dt)*unit, x = 60 + col*(colW+gap);
+        const rowH = weight(dt)*unit, x = MX + col*(colW+gap);
         rr(c, x, y+6, colW, rowH-12, 22); c.fillStyle = dt.mark ? alpha(p.ink, .06) : p.card; c.fill();
         const fs = Math.min(cols===1?54:44, unit*0.42), mid = y + rowH/2;
-        c.textAlign = 'left'; c.fillStyle = dt.mark ? alpha(p.ink,.5) : p.ink; c.font = `400 ${fs}px ${NUM}`;
+        c.textAlign = 'left'; c.fillStyle = dt.mark ? alpha(p.ink,.5) : p.ink; c.font = `700 ${fs}px ${FONT}`;
         const lbl = mdLabel(dt); c.fillText(lbl, x+28, mid + fs*0.34);
         let lw = c.measureText(lbl).width;
-        c.fillStyle = dt.mark ? alpha(p.ink,.45) : p.accent; c.font = `500 ${fs*0.55}px ${SANS}`;
+        c.fillStyle = dt.mark ? alpha(p.ink,.45) : p.accent; c.font = `500 ${fs*0.55}px ${FONT}`;
         const w = `（${WD[dt.wd]}）`; c.fillText(w, x+28+lw+4, mid + fs*0.2);
         lw += 4 + c.measureText(w).width;
         c.textAlign = 'right';
         if (dt.mark){
-          c.fillStyle = alpha(p.ink,.65); fit(c, dt.mark, colW - lw - 80, Math.min(32, unit*0.3), 700, SANS, 14);
+          c.fillStyle = alpha(p.ink,.65); fit(c, dt.mark, colW - lw - 80, Math.min(32, unit*0.3), 700, FONT, 14);
           c.fillText(dt.mark, x+colW-28, mid + 11);
         } else if (state.showTimes){
           c.fillStyle = p.ink;
@@ -497,34 +501,45 @@ const DRAW = {
 
   cards(c, dates, R, p){
     const n = dates.length; if (!n) return emptyMsg(c,p,R);
-    const cols = n > 12 ? 4 : 3, rows = Math.ceil(n/cols), gap = 22;
-    const cw = (W - 120 - gap*(cols-1))/cols;
-    const tcOf = dt => dt.times.length <= 4 ? 1 : 2;
+    const cols = n <= 6 ? 2 : n <= 15 ? 3 : 4, rows = Math.ceil(n/cols);
+    const gap = cols === 4 ? 14 : 18;
+    const cw = (W - 2*MX - gap*(cols-1))/cols;
+    // 每列依最多時段的那張卡分配高度
+    const tcOf = dt => dt.times.length <= 3 ? 1 : 2;
     const needs = Array.from({length: rows}, (_, r) => Math.max(...dates.slice(r*cols, r*cols+cols).map(dt =>
-      dt.mark ? 1 : state.showTimes ? Math.ceil(Math.max(1, dt.times.length)/tcOf(dt)) : 0)));
-    const hs = rowHeights(needs, 150, R.h - gap*(rows-1), 36, 340);
+      dt.mark || !state.showTimes ? 1 : Math.ceil(Math.max(1, dt.times.length)/tcOf(dt)))));
+    const hs = rowHeights(needs, 70, R.h - gap*(rows-1), 34, 260);
     const total = hs.reduce((a,b)=>a+b,0) + gap*(rows-1);
-    let y = R.y + (R.h - total)/2;
+    let y = R.y + Math.max(0, (R.h - total)/2);
     const rowY = hs.map(h => { const v = y; y += h + gap; return v; });
+    const on = onColor(p.accent);
     dates.forEach((dt,i)=>{
-      const col = i % cols, row = Math.floor(i/cols), chh = hs[row];
+      const col = i % cols, row = Math.floor(i/cols), ch = hs[row];
       const inRow = row === rows-1 ? n - row*cols : cols;
-      const x = 60 + (cols - inRow)*(cw+gap)/2 + col*(cw+gap), yy = rowY[row];
-      rr(c, x, yy, cw, chh, 24); c.fillStyle = dt.mark ? alpha(p.ink,.06) : p.card; c.fill();
-      if (dt.mark){ c.setLineDash([8,7]); c.strokeStyle = alpha(p.ink,.35); } else c.strokeStyle = alpha(p.accent,.55);
-      c.lineWidth = 2; c.stroke(); c.setLineDash([]);
-      c.textAlign = 'center';
-      const small = chh < 210, lblY = yy + (small?32:42), ds = small ? 54 : 80;
-      c.fillStyle = dt.mark ? alpha(p.ink,.5) : p.accent; c.font = `500 ${small?22:26}px ${SANS}`;
-      c.fillText(`${state.month+1}月 · 週${WD[dt.wd]}`, x+cw/2, lblY);
-      c.fillStyle = dt.mark ? alpha(p.ink,.5) : p.ink; c.font = `400 ${ds}px ${NUM}`;
-      const dateBase = lblY + ds*0.95; c.fillText(dt.d, x+cw/2, dateBase);
-      const by = dateBase + 12, bh = yy + chh - 14 - by;
+      const x = MX + (cols - inRow)*(cw+gap)/2 + col*(cw+gap), yy = rowY[row];
+      const r = Math.min(18, ch*0.16);
+      const stripH = Math.max(30, Math.min(56, ch*0.34));
+      // 卡片底
+      rr(c, x, yy, cw, ch, r); c.fillStyle = dt.mark ? alpha(p.ink,.08) : p.card; c.fill();
+      // 上方日期色帶
+      c.save(); rr(c, x, yy, cw, ch, r); c.clip();
+      c.fillStyle = dt.mark ? alpha(p.ink,.22) : p.accent; c.fillRect(x, yy, cw, stripH);
+      c.restore();
+      c.textAlign = 'center'; c.fillStyle = dt.mark ? p.ink : on;
+      const head = `${mdLabel(dt)} 週${WD[dt.wd]}`;
+      const hf = fit(c, head, cw - 16, Math.min(30, stripH*0.58), 700, FONT, 10);
+      c.fillText(head, x + cw/2, yy + stripH/2 + hf*0.36);
+      // 內容
+      const by = yy + stripH + 6, bh = Math.max(12, ch - stripH - 12);
       if (dt.mark){
-        c.fillStyle = alpha(p.ink,.75); const fs = fit(c, dt.mark, cw-30, Math.min(32, bh*0.7), 700, SANS, 14);
-        c.fillText(dt.mark, x+cw/2, by + bh/2 + fs*0.36);
+        c.fillStyle = alpha(p.ink,.75);
+        const fs = fit(c, dt.mark, cw - 20, Math.min(32, bh*0.6), 700, FONT, 10);
+        c.fillText(dt.mark, x + cw/2, by + bh/2 + fs*0.36);
       } else if (state.showTimes){
-        drawTimeGrid(c, dt.times.length ? dt.times : ['可預約'], x+12, by, cw-24, bh, small?26:30, alpha(p.ink,.85));
+        drawTimeGrid(c, dt.times.length ? dt.times : ['可預約'], x + 8, by, cw - 16, bh, 30, p.ink);
+      } else {
+        c.fillStyle = p.ink; const fs = fit(c, '可預約', cw - 20, Math.min(30, bh*0.6), 500, FONT, 10);
+        c.fillText('可預約', x + cw/2, by + bh/2 + fs*0.36);
       }
     });
   },
@@ -533,13 +548,13 @@ const DRAW = {
     const n = dates.length; if (!n) return emptyMsg(c,p,R);
     const items = dates.map(dt => ({a: `${mdLabel(dt)}（${WD[dt.wd]}）`, mark: dt.mark,
       times: dt.mark ? [dt.mark] : (state.showTimes ? dt.times : [])}));
-    const maxW = W - 120;
+    const maxW = W - 2*MX;
     const layout = fs => {
       const padX = fs*0.9, gap = fs*0.45, h = fs*1.9, lh = fs*1.3;
       const ls = []; let cur = [], cw = 0, lineH = 0;
       items.forEach(it=>{
-        c.font = `700 ${fs}px ${SANS}`; const wa = c.measureText(it.a).width;
-        c.font = `${it.mark?700:500} ${fs}px ${SANS}`;
+        c.font = `700 ${fs}px ${FONT}`; const wa = c.measureText(it.a).width;
+        c.font = `${it.mark?700:500} ${fs}px ${FONT}`;
         const b = it.times.join(' · '), wb = b ? c.measureText(b).width : 0;
         let w, ih, blines = null;
         if (!b){ w = wa + padX*2; ih = h; }
@@ -570,10 +585,10 @@ const DRAW = {
         else if (!filled){ c.strokeStyle = p.accent; c.lineWidth = 2.5; c.stroke(); }
         const tc = it.mark ? alpha(p.ink,.55) : filled ? on : p.accent;
         const bc = it.mark ? alpha(p.ink,.8) : filled ? on : p.ink;
-        c.textAlign = 'left'; c.fillStyle = tc; c.font = `700 ${fs}px ${SANS}`;
+        c.textAlign = 'left'; c.fillStyle = tc; c.font = `700 ${fs}px ${FONT}`;
         const base = yy + L.h/2 + fs*0.36;
         c.fillText(it.a, x + L.padX, base);
-        c.fillStyle = bc; c.font = `${it.mark?700:500} ${fs}px ${SANS}`;
+        c.fillStyle = bc; c.font = `${it.mark?700:500} ${fs}px ${FONT}`;
         if (blines) blines.forEach((l,j)=> c.fillText(l, x + L.padX, base + (j+1)*L.lh));
         else if (b) c.fillText(b, x + L.padX + wa + fs*0.5, base);
         x += w + L.gap;
@@ -585,7 +600,7 @@ const DRAW = {
   editorial(c, dates, R, p){
     const n = dates.length; if (!n) return emptyMsg(c,p,R);
     const cols = n > 9 ? 2 : 1, per = Math.ceil(n/cols), gap = 50;
-    const colW = (W - 140 - gap*(cols-1))/cols;
+    const colW = (W - 2*MX - gap*(cols-1))/cols;
     const weight = dt => dt.mark || !state.showTimes ? 1 : 1 + Math.max(0, Math.ceil(dt.times.length/(cols===1?4:2)) - 1)*0.45;
     const colsArr = Array.from({length: cols}, (_, ci) => dates.slice(ci*per, ci*per+per));
     const unit = Math.min(120, ...colsArr.map(a => R.h / a.reduce((s,dt)=>s+weight(dt),0)));
@@ -593,18 +608,18 @@ const DRAW = {
       const tot = arr.reduce((s,dt)=>s+weight(dt)*unit,0);
       let y = R.y + (R.h - tot)/2;
       arr.forEach(dt => {
-        const rowH = weight(dt)*unit, x = 70 + col*(colW+gap);
+        const rowH = weight(dt)*unit, x = MX + col*(colW+gap);
         c.strokeStyle = alpha(p.ink, .22); c.lineWidth = 1.5;
         c.beginPath(); c.moveTo(x, y+rowH); c.lineTo(x+colW, y+rowH); c.stroke();
         const fs = Math.min(64, unit*0.62), base = y + rowH/2 + fs*0.35;
-        c.textAlign = 'left'; c.fillStyle = dt.mark ? alpha(p.ink,.4) : p.ink; c.font = `400 ${fs}px ${NUM}`;
+        c.textAlign = 'left'; c.fillStyle = dt.mark ? alpha(p.ink,.4) : p.ink; c.font = `700 ${fs}px ${FONT}`;
         c.fillText(pad(dt.d), x, base);
         const nw = c.measureText(pad(dt.d)).width;
-        c.fillStyle = dt.mark ? alpha(p.ink,.4) : p.accent; c.font = `500 ${fs*0.42}px ${SERIF}`;
+        c.fillStyle = dt.mark ? alpha(p.ink,.4) : p.accent; c.font = `500 ${fs*0.42}px ${FONT}`;
         c.fillText(WD[dt.wd], x + nw + 12, base);
         c.textAlign = 'right';
         if (dt.mark){
-          c.fillStyle = alpha(p.ink,.6); fit(c, dt.mark, colW - nw - 60, Math.min(32, unit*0.45), 700, SERIF, 14);
+          c.fillStyle = alpha(p.ink,.6); fit(c, dt.mark, colW - nw - 60, Math.min(32, unit*0.45), 700, FONT, 14);
           c.fillText(dt.mark, x+colW, y + rowH/2 + 10);
         } else if (state.showTimes){
           c.fillStyle = alpha(p.ink, .85);
@@ -618,33 +633,34 @@ const DRAW = {
 
 function drawHeaderEditorial(c, p, count){
   c.textBaseline = 'alphabetic';
-  c.textAlign = 'left'; c.fillStyle = p.accent; c.font = `600 30px ${LATIN}`;
-  spaced(c, (state.subtitle || `${EN_MONTH[state.month]} ${state.year}`).toUpperCase(), 72, 260, 8, 'left');
-  c.fillStyle = p.accent; c.font = `400 300px ${NUM}`;
-  c.fillText(pad(state.month+1), 56, 540);
+  c.textAlign = 'left'; c.fillStyle = p.accent; c.font = `600 30px ${FONT}`;
+  spaced(c, (state.subtitle || `${EN_MONTH[state.month]} ${state.year}`).toUpperCase(), MX, 300, 8, 'left');
+  c.fillStyle = p.accent; c.font = `700 230px ${FONT}`;
+  c.fillText(pad(state.month+1), MX - 12, 560);
   const nw = c.measureText(pad(state.month+1)).width;
   c.textAlign = 'right'; c.fillStyle = p.ink;
   const t = state.title || autoTitle();
-  const s = fit(c, t, W - 72 - (56 + nw + 40), 68, 700, SERIF, 30);
-  c.fillText(t, W-72, 440);
-  c.font = `600 34px ${LATIN}`; c.fillStyle = alpha(p.ink,.7);
-  spaced(c, `${count} DAYS OPEN`, W-72, 500, 5, 'right');
+  const s = fit(c, t, W - MX - (MX + nw + 30), 64, 700, FONT, 30);
+  c.fillText(t, W-MX, 470);
+  c.font = `600 34px ${FONT}`; c.fillStyle = alpha(p.ink,.7);
+  spaced(c, `${count} DAYS OPEN`, W-MX, 525, 5, 'right');
   c.strokeStyle = p.ink; c.lineWidth = 2;
-  c.beginPath(); c.moveTo(70, 590); c.lineTo(W-70, 590); c.stroke();
-  return 610;
+  c.beginPath(); c.moveTo(MX, 605); c.lineTo(W-MX, 605); c.stroke();
+  return 630;
 }
 
 function render(){
+  FONT = (FONTS[state.font] || FONTS.sans).family;
   const c = ctx, p = pal();
   c.save(); c.clearRect(0,0,W,H);
   drawBg(c, p);
   const dates = monthDates();
 
   // notes
-  const NOTE_FS = 34, NOTE_LH = 54, NOTE_PAD = 38, notesBottom = 1640;
-  c.font = `500 ${NOTE_FS}px ${SANS}`;
+  const NOTE_FS = 32, NOTE_LH = 52, NOTE_PAD = 36, notesBottom = 1575;
+  c.font = `500 ${NOTE_FS}px ${FONT}`;
   const notes = state.notes.trim();
-  let lines = notes ? wrap(c, notes, W - 120 - NOTE_PAD*2) : [];
+  let lines = notes ? wrap(c, notes, W - 2*MX - NOTE_PAD*2) : [];
   if (lines.length > 7) lines = lines.slice(0,7);
   const notesH = lines.length ? lines.length*NOTE_LH + NOTE_PAD*2 - (NOTE_LH-NOTE_FS) : 0;
   const notesTop = notesBottom - notesH;
@@ -654,20 +670,20 @@ function render(){
   DRAW[state.template](c, dates, {y: bodyTop, h: bodyBottom - bodyTop}, p);
 
   if (lines.length){
-    rr(c, 60, notesTop, W-120, notesH, 26); c.fillStyle = p.card; c.fill();
-    c.fillStyle = p.accent; c.fillRect(60, notesTop + 26, 6, notesH - 52);
-    c.textAlign = 'left'; c.fillStyle = p.ink; c.font = `500 ${NOTE_FS}px ${SANS}`;
-    lines.forEach((l,i)=> c.fillText(l, 60 + NOTE_PAD + 4, notesTop + NOTE_PAD + NOTE_FS*0.86 + i*NOTE_LH));
+    rr(c, MX, notesTop, W-2*MX, notesH, 24); c.fillStyle = p.card; c.fill();
+    c.fillStyle = p.accent; c.fillRect(MX, notesTop + 24, 6, notesH - 48);
+    c.textAlign = 'left'; c.fillStyle = p.ink; c.font = `500 ${NOTE_FS}px ${FONT}`;
+    lines.forEach((l,i)=> c.fillText(l, MX + NOTE_PAD + 4, notesTop + NOTE_PAD + NOTE_FS*0.86 + i*NOTE_LH));
   }
   // footer
   c.textAlign = 'center';
   if (state.handle.trim()){
-    c.fillStyle = p.ink; fit(c, state.handle.trim(), W-140, 36, 700, SANS, 18);
-    c.fillText(state.handle.trim(), W/2, 1712);
+    c.fillStyle = p.ink; fit(c, state.handle.trim(), W-2*MX, 34, 700, FONT, 18);
+    c.fillText(state.handle.trim(), W/2, 1650);
   }
   if (state.showCredit && CREDIT){
-    c.fillStyle = alpha(p.ink, .4); c.font = `500 20px ${SANS}`;
-    c.fillText(CREDIT, W/2, 1760);
+    c.fillStyle = alpha(p.ink, .4); c.font = `500 20px ${FONT}`;
+    c.fillText(CREDIT, W/2, 1696);
   }
   c.restore();
   ensureFonts();
@@ -681,9 +697,10 @@ function ensureFonts(){
   if (!document.fonts || !document.fonts.load) return;
   const txt = '0123456789/:·+（）月日一二三四五六週可預約空檔在左邊曆點選期DAYSOPEN ' + EN_MONTH.join('') +
     state.title + state.subtitle + state.notes + state.handle + CREDIT + Object.values(state.slots).flat().join('') + Object.values(state.marks).join('');
-  if (txt === fontKey) return;
-  fontKey = txt;
-  Promise.all(FONT_SPECS.map(f => document.fonts.load(f, txt).catch(()=>{}))).then(()=>{ if (fontKey === txt) requestAnimationFrame(render); });
+  const key = state.font + txt;
+  if (key === fontKey) return;
+  fontKey = key;
+  Promise.all([500, 700].map(w => document.fonts.load(`${w} 40px ${FONT}`, txt).catch(()=>{}))).then(()=>{ if (fontKey === key) requestAnimationFrame(render); });
 }
 if (document.fonts) document.fonts.addEventListener?.('loadingdone', draw);
 
@@ -929,6 +946,7 @@ const _setMonth = setMonth;
 setMonth = function(y,m){ _setMonth(y,m); titleEl.placeholder = autoTitle(); if (state.titleAuto) titleEl.value = ''; };
 
 $('showTimes').checked = state.showTimes; $('showTimes').onchange = e => { state.showTimes = e.target.checked; changed(); };
+$('font').value = state.font; $('font').onchange = e => { state.font = e.target.value; changed(); };
 $('showMarks').checked = state.showMarks; $('showMarks').onchange = e => { state.showMarks = e.target.checked; changed(); };
 $('showCredit').checked = state.showCredit; $('showCredit').onchange = e => { state.showCredit = e.target.checked; changed(); };
 $('inkColor').oninput = e => { state.ink = e.target.value; changed(); };
