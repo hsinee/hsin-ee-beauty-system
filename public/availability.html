@@ -1,0 +1,794 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#FBF7F2">
+<title>空檔預約圖產生器</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:wght@500;600;700&family=DM+Serif+Display&family=Noto+Sans+TC:wght@400;500;700&family=Noto+Serif+TC:wght@500;700&display=swap" rel="stylesheet">
+<style>
+  :root{
+    --bg:#FBF7F2; --panel:#ffffff; --line:#ded4cc; --ink:#4a3b34; --muted:#8f8178;
+    --accent:#c58f82; --accent-strong:#b56f65; --soft:#f1ebe5; --radius:14px;
+  }
+  *{box-sizing:border-box}
+  html,body{margin:0;background:var(--bg);color:var(--ink);
+    font-family:"Noto Sans TC",-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;font-size:15px;line-height:1.5}
+  button,input,select,textarea{font:inherit;color:inherit}
+  header.top{padding:18px 20px 6px;max-width:1180px;margin:0 auto}
+  header.top h1{font-family:"Noto Serif TC",serif;font-weight:700;font-size:22px;margin:0}
+  header.top p{margin:2px 0 0;color:var(--muted);font-size:13px}
+  .wrap{max-width:1180px;margin:0 auto;padding:12px 20px 120px;display:grid;grid-template-columns:minmax(0,1fr) 400px;gap:24px;align-items:start}
+  .preview{position:sticky;top:16px;order:2}
+  .preview canvas{width:100%;height:auto;display:block;border-radius:18px;box-shadow:0 10px 30px rgba(74,59,52,.15);background:#eee}
+  .preview .hint{font-size:12px;color:var(--muted);text-align:center;margin-top:8px}
+  .controls{order:1;display:flex;flex-direction:column;gap:14px}
+  .card{background:var(--panel);border:1px solid var(--line);border-radius:var(--radius);padding:16px}
+  .card h2{font-size:15px;margin:0 0 12px;display:flex;align-items:center;gap:8px;font-weight:700}
+  .card h2 .n{width:22px;height:22px;border-radius:50%;background:var(--accent);color:#fff;font-size:12px;display:inline-grid;place-items:center}
+  .row{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+  label.f{display:block;font-size:13px;color:var(--muted);margin:10px 0 4px}
+  input[type=text],select,textarea{width:100%;border:1px solid var(--line);border-radius:10px;padding:9px 11px;background:#fff;outline:none}
+  input[type=text]:focus,select:focus,textarea:focus{border-color:var(--accent)}
+  textarea{resize:vertical;min-height:96px}
+  .btn{border:1px solid var(--line);background:#fff;border-radius:999px;padding:7px 14px;cursor:pointer;font-size:14px;white-space:nowrap}
+  .btn:hover{border-color:var(--accent)}
+  .btn.primary{background:var(--ink);color:#fff;border-color:var(--ink)}
+  .btn.accent{background:var(--accent);color:#fff;border-color:var(--accent)}
+  .btn.ghost{background:transparent}
+  .btn.danger{color:#b2463b}
+  .btn.sm{padding:5px 11px;font-size:13px}
+  .chip{border:1px solid var(--line);background:#fff;border-radius:999px;padding:5px 12px;cursor:pointer;font-size:14px}
+  .chip.on{background:var(--accent);border-color:var(--accent);color:#fff}
+  .chip .x{margin-left:6px;opacity:.7}
+  /* mini calendar */
+  .cal{display:grid;grid-template-columns:repeat(7,1fr);gap:5px}
+  .cal .wd{text-align:center;font-size:12px;color:var(--muted);padding:2px 0}
+  .cal button{aspect-ratio:1/1;border:1px solid var(--line);background:#fff;border-radius:10px;cursor:pointer;position:relative;font-size:15px;padding:0}
+  .cal button.has{background:var(--soft);border-color:var(--accent);color:var(--accent-strong);font-weight:700}
+  .cal button.focus{outline:2px solid var(--ink);outline-offset:1px}
+  .cal button .cnt{position:absolute;right:4px;bottom:2px;font-size:10px;font-weight:500;color:var(--muted)}
+  .cal .blank{visibility:hidden}
+  .day-panel{margin-top:14px;border-top:1px dashed var(--line);padding-top:12px}
+  .day-panel .ttl{font-weight:700;margin-bottom:8px}
+  .sub{font-size:12px;color:var(--muted)}
+  details{margin-top:12px}
+  details summary{cursor:pointer;font-size:13px;color:var(--muted)}
+  /* templates */
+  .tpls{display:grid;grid-template-columns:repeat(5,1fr);gap:8px}
+  .tpl{border:1.5px solid var(--line);border-radius:12px;background:#fff;padding:8px 4px;cursor:pointer;text-align:center;font-size:12px}
+  .tpl svg{display:block;margin:0 auto 4px;width:38px;height:56px}
+  .tpl.on{border-color:var(--ink);box-shadow:0 0 0 2px var(--ink) inset}
+  .pals{display:flex;gap:10px;flex-wrap:wrap}
+  .pal{display:flex;flex-direction:column;align-items:center;gap:4px;cursor:pointer;background:none;border:none;font-size:12px;color:var(--muted)}
+  .pal span.sw{width:40px;height:40px;border-radius:50%;border:2px solid var(--line);display:block;position:relative;overflow:hidden}
+  .pal span.sw i{position:absolute;right:0;bottom:0;width:50%;height:50%;}
+  .pal.on span.sw{border-color:var(--ink);box-shadow:0 0 0 2px #fff inset}
+  input[type=color]{width:44px;height:34px;border:1px solid var(--line);border-radius:8px;padding:2px;background:#fff}
+  input[type=range]{width:100%;accent-color:var(--accent)}
+  .toggle{display:flex;align-items:center;gap:8px;font-size:14px;margin-top:10px;cursor:pointer}
+  .toggle input{width:18px;height:18px;accent-color:var(--accent)}
+  .exportbar{position:fixed;left:0;right:0;bottom:0;background:rgba(251,247,242,.94);backdrop-filter:blur(8px);
+    border-top:1px solid var(--line);padding:12px 20px calc(12px + env(safe-area-inset-bottom));display:flex;justify-content:center;gap:10px;z-index:5}
+  .exportbar .btn{padding:11px 22px;font-size:15px}
+  .toast{position:fixed;left:50%;bottom:90px;transform:translateX(-50%);background:var(--ink);color:#fff;padding:9px 16px;border-radius:999px;font-size:14px;opacity:0;transition:.25s;pointer-events:none;z-index:9}
+  .toast.show{opacity:1}
+  @media (max-width:860px){
+    .wrap{grid-template-columns:1fr;padding:8px 14px 120px}
+    .preview{position:relative;top:0;order:0;max-width:330px;margin:0 auto;width:100%}
+    .tpls{grid-template-columns:repeat(5,1fr);gap:6px}
+    .tpl{font-size:11px}
+  }
+</style>
+</head>
+<body>
+<header class="top">
+  <h1>空檔預約圖產生器</h1>
+  <p>點選日期、填時段，一鍵輸出 1080×1920 限時動態圖片</p>
+</header>
+
+<main class="wrap">
+  <section class="preview">
+    <canvas id="cv" width="1080" height="1920" aria-label="預約圖預覽"></canvas>
+    <div class="hint">預覽會即時更新 · 上下保留限動安全區</div>
+  </section>
+
+  <section class="controls">
+    <div class="card">
+      <h2><span class="n">1</span>選擇月份</h2>
+      <div class="row">
+        <button class="btn sm" id="prevM" aria-label="上個月">‹</button>
+        <select id="year" style="width:auto"></select>
+        <select id="month" style="width:auto"></select>
+        <button class="btn sm" id="nextM" aria-label="下個月">›</button>
+        <select id="weekStart" style="width:auto" title="一週從哪天開始">
+          <option value="0">週日開始</option><option value="1">週一開始</option>
+        </select>
+      </div>
+    </div>
+
+    <div class="card">
+      <h2><span class="n">2</span>點日期、加時段</h2>
+      <div class="cal" id="cal"></div>
+      <div class="day-panel" id="dayPanel"></div>
+      <details>
+        <summary>常用時段設定</summary>
+        <label class="f">用逗號分隔，例如：10:00, 13:00, 15:30, 19:00</label>
+        <input type="text" id="presets">
+      </details>
+      <details>
+        <summary>快速貼上（一次輸入很多天）</summary>
+        <label class="f">一行一天：日期 + 時段，例如「5 14:00 19:00」或「12/8 10:00、晚上」</label>
+        <textarea id="paste" placeholder="3 10:00 14:00&#10;5 19:00&#10;12/12 整天"></textarea>
+        <div class="row" style="margin-top:8px">
+          <button class="btn sm accent" id="pasteApply">套用</button>
+          <button class="btn sm danger ghost" id="clearMonth">清空本月所有空檔</button>
+        </div>
+      </details>
+    </div>
+
+    <div class="card">
+      <h2><span class="n">3</span>選模板</h2>
+      <div class="tpls" id="tpls"></div>
+      <label class="toggle"><input type="checkbox" id="showTimes"> 圖上顯示時段</label>
+    </div>
+
+    <div class="card">
+      <h2><span class="n">4</span>文字內容</h2>
+      <label class="f">英文小標</label>
+      <input type="text" id="subtitle" placeholder="自動：月份英文">
+      <label class="f">主標題</label>
+      <input type="text" id="title">
+      <label class="f">預約表下方的重點文字（可換行）</label>
+      <textarea id="notes"></textarea>
+      <label class="f">最底部（IG 帳號 / 預約方式）</label>
+      <input type="text" id="handle">
+    </div>
+
+    <div class="card">
+      <h2><span class="n">5</span>風格與背景</h2>
+      <div class="pals" id="pals"></div>
+      <div class="row" style="margin-top:12px">
+        <span class="sub">文字色</span><input type="color" id="inkColor">
+        <span class="sub" style="margin-left:8px">重點色</span><input type="color" id="accentColor">
+      </div>
+      <label class="f">背景圖片</label>
+      <div class="row">
+        <label class="btn sm" for="bgFile">上傳背景</label>
+        <input type="file" id="bgFile" accept="image/*" hidden>
+        <button class="btn sm ghost danger" id="bgRemove">移除背景</button>
+      </div>
+      <label class="f">背景淡化（讓文字更清楚）<span id="ovVal"></span></label>
+      <input type="range" id="overlay" min="0" max="0.95" step="0.05">
+      <label class="f">背景上下位置</label>
+      <input type="range" id="bgPos" min="0" max="1" step="0.01">
+      <label class="toggle"><input type="checkbox" id="showCredit"> 顯示工具署名</label>
+    </div>
+  </section>
+</main>
+
+<div class="exportbar">
+  <button class="btn primary" id="download">下載圖片</button>
+  <button class="btn accent" id="share" hidden>分享 / 存到手機</button>
+</div>
+<div class="toast" id="toast"></div>
+
+<script>
+/* ================= 設定：可以改成你的 IG ================= */
+const CREDIT = 'template by Hsin-ee Studio';
+/* ======================================================== */
+
+const W = 1080, H = 1920;
+const WD = ['日','一','二','三','四','五','六'];
+const EN_MONTH = ['JANUARY','FEBRUARY','MARCH','APRIL','MAY','JUNE','JULY','AUGUST','SEPTEMBER','OCTOBER','NOVEMBER','DECEMBER'];
+const SERIF = '"Noto Serif TC", serif';
+const SANS = '"Noto Sans TC", sans-serif';
+const LATIN = '"Cormorant Garamond", "Noto Serif TC", serif';
+const NUM = '"DM Serif Display", "Noto Serif TC", serif';
+const FONT_SPECS = [`700 40px ${SERIF}`, `500 40px ${SANS}`, `700 40px ${SANS}`, `600 40px "Cormorant Garamond"`, `700 40px "Cormorant Garamond"`, `400 40px "DM Serif Display"`];
+const STORE = 'availability-maker-v1';
+
+const PALETTES = {
+  cream: {name:'奶茶', bg:'#f1ebe5', ink:'#4a3b34', accent:'#c58f82', card:'rgba(255,255,255,0.72)'},
+  rose:  {name:'玫瑰', bg:'#f3e1de', ink:'#5b3a36', accent:'#b56f65', card:'rgba(255,255,255,0.7)'},
+  sage:  {name:'鼠尾草', bg:'#e5eee3', ink:'#33452f', accent:'#5a7a54', card:'rgba(255,255,255,0.7)'},
+  noir:  {name:'夜黑', bg:'#1f1b19', ink:'#f4ede6', accent:'#d4a396', card:'rgba(255,255,255,0.09)'},
+  white: {name:'純白', bg:'#ffffff', ink:'#2b2b2b', accent:'#8f8178', card:'rgba(0,0,0,0.04)'},
+};
+
+const TEMPLATES = [
+  {id:'calendar', name:'月曆', icon:'<rect x="3" y="10" width="32" height="40" rx="3" fill="none" stroke="currentColor" stroke-width="2"/><g fill="currentColor">'+[0,1,2,3].map(r=>[0,1,2,3].map(c=>`<rect x="${7+c*7}" y="${18+r*7.5}" width="5" height="5" rx="1" opacity="${(r*4+c)%3?0.3:1}"/>`).join('')).join('')+'</g>'},
+  {id:'list', name:'清單', icon:'<g fill="currentColor">'+[0,1,2,3,4].map(i=>`<rect x="4" y="${10+i*8}" width="30" height="6" rx="2" opacity="${i%2?0.45:0.9}"/>`).join('')+'</g>'},
+  {id:'cards', name:'卡片', icon:'<g fill="currentColor">'+[0,1,2].map(r=>[0,1,2].map(c=>`<rect x="${4+c*10.5}" y="${10+r*13}" width="9" height="11" rx="2" opacity="0.7"/>`).join('')).join('')+'</g>'},
+  {id:'pills', name:'膠囊', icon:'<g fill="none" stroke="currentColor" stroke-width="2"><rect x="4" y="14" width="18" height="7" rx="3.5"/><rect x="24" y="14" width="10" height="7" rx="3.5"/><rect x="8" y="25" width="22" height="7" rx="3.5"/><rect x="4" y="36" width="12" height="7" rx="3.5"/><rect x="18" y="36" width="16" height="7" rx="3.5"/></g>'},
+  {id:'editorial', name:'雜誌', icon:'<text x="3" y="28" font-size="20" font-weight="700" fill="currentColor" font-family="serif">12</text><g fill="currentColor" opacity="0.6"><rect x="4" y="34" width="13" height="2"/><rect x="21" y="34" width="13" height="2"/><rect x="4" y="40" width="13" height="2"/><rect x="21" y="40" width="13" height="2"/><rect x="4" y="46" width="13" height="2"/></g>'},
+];
+
+/* ---------------- state ---------------- */
+const now = new Date();
+const startMonth = now.getDate() >= 15 ? new Date(now.getFullYear(), now.getMonth()+1, 1) : new Date(now.getFullYear(), now.getMonth(), 1);
+const DEFAULT = {
+  year: startMonth.getFullYear(), month: startMonth.getMonth(), weekStart: 0,
+  slots: {}, focus: null,
+  presets: ['10:00','13:00','15:30','19:00'],
+  template: 'calendar', showTimes: true,
+  subtitle: '', title: '', titleAuto: true,
+  notes: '・私訊告知想預約的日期與項目\n・訂金確認後才算預約成功\n・遲到 15 分鐘以上需重新安排',
+  handle: '@your_ig ｜ 私訊預約',
+  palette: 'cream', ink: null, accent: null,
+  bg: null, overlay: 0.55, bgPos: 0.5, showCredit: true,
+};
+let state = Object.assign({}, DEFAULT);
+try { Object.assign(state, JSON.parse(localStorage.getItem(STORE) || '{}')); } catch(e){}
+let bgImg = null;
+
+const $ = id => document.getElementById(id);
+const pad = n => String(n).padStart(2,'0');
+const dkey = (y,m,d) => `${y}-${pad(m+1)}-${pad(d)}`;
+const daysIn = (y,m) => new Date(y, m+1, 0).getDate();
+const autoTitle = () => `${state.month+1}月 預約空檔`;
+
+function save(){
+  try { localStorage.setItem(STORE, JSON.stringify(state)); }
+  catch(e){ // 多半是背景圖太大
+    try { const s = Object.assign({}, state, {bg:null}); localStorage.setItem(STORE, JSON.stringify(s)); } catch(_){}
+  }
+}
+function pal(){
+  const p = PALETTES[state.palette] || PALETTES.cream;
+  return Object.assign({}, p, {ink: state.ink || p.ink, accent: state.accent || p.accent});
+}
+function monthDates(){
+  const out = [], n = daysIn(state.year, state.month);
+  for (let d=1; d<=n; d++){
+    const k = dkey(state.year, state.month, d);
+    if (state.slots[k]) out.push({d, wd: new Date(state.year, state.month, d).getDay(), times: sortTimes(state.slots[k])});
+  }
+  return out;
+}
+function sortTimes(arr){
+  return [...arr].sort((a,b)=>{
+    const ma=/^(\d{1,2}):?(\d{2})?/.exec(a), mb=/^(\d{1,2}):?(\d{2})?/.exec(b);
+    if (ma && mb) return (+ma[1]*60+(+ma[2]||0)) - (+mb[1]*60+(+mb[2]||0));
+    if (ma) return -1; if (mb) return 1; return a.localeCompare(b);
+  });
+}
+
+/* ---------------- canvas helpers ---------------- */
+const cv = $('cv'), ctx = cv.getContext('2d');
+function rr(c,x,y,w,h,r){
+  r = Math.min(r, w/2, h/2);
+  c.beginPath(); c.moveTo(x+r,y); c.arcTo(x+w,y,x+w,y+h,r); c.arcTo(x+w,y+h,x,y+h,r);
+  c.arcTo(x,y+h,x,y,r); c.arcTo(x,y,x+w,y,r); c.closePath();
+}
+function hexRgb(hex){
+  const m = /^#?([0-9a-f]{6})$/i.exec(hex||''); if(!m) return [128,128,128];
+  const n = parseInt(m[1],16); return [n>>16&255, n>>8&255, n&255];
+}
+function lum(hex){
+  const [r,g,b] = hexRgb(hex).map(v=>{v/=255; return v<=0.03928? v/12.92 : Math.pow((v+0.055)/1.055,2.4);});
+  return 0.2126*r+0.7152*g+0.0722*b;
+}
+function onColor(hex){ return lum(hex) > 0.42 ? '#2a211d' : '#ffffff'; }
+function alpha(hex,a){ const [r,g,b]=hexRgb(hex); return `rgba(${r},${g},${b},${a})`; }
+function fit(c, text, maxW, size, weight, family, min=14){
+  let s = size;
+  c.font = `${weight} ${s}px ${family}`;
+  while (s > min && c.measureText(text).width > maxW){ s -= 1; c.font = `${weight} ${s}px ${family}`; }
+  return s;
+}
+function spaced(c, text, x, y, sp, align='center'){
+  const chars = [...text];
+  const w = chars.reduce((a,ch)=>a+c.measureText(ch).width,0) + sp*(chars.length-1);
+  let cx = align==='center' ? x - w/2 : align==='right' ? x - w : x;
+  const old = c.textAlign; c.textAlign = 'left';
+  for (const ch of chars){ c.fillText(ch, cx, y); cx += c.measureText(ch).width + sp; }
+  c.textAlign = old;
+}
+function wrap(c, text, maxW){
+  const out = [];
+  for (const para of String(text).split('\n')){
+    const toks = para.match(/[A-Za-z0-9@#._\-:\/']+|\s+|./gu) || [''];
+    let line = '';
+    for (const t of toks){
+      if (c.measureText(line + t).width > maxW && line.trim()){
+        out.push(line.trimEnd()); line = t.trimStart();
+      } else line += t;
+    }
+    out.push(line);
+  }
+  return out;
+}
+// 時段一行放不下時自動拆成兩行
+function drawTimes(c, times, sep, rx, midY, maxW, size, rowH){
+  const one = times.join(sep);
+  const s1 = fit(c, one, maxW, size, 500, SANS, 10);
+  if (s1 >= size*0.8 || times.length < 2){ c.fillText(one, rx, midY + s1*0.36); return; }
+  const h = Math.ceil(times.length/2), l1 = times.slice(0,h).join(sep), l2 = times.slice(h).join(sep);
+  const longer = c.measureText(l1).width >= c.measureText(l2).width ? l1 : l2;
+  const s2 = Math.min(fit(c, longer, maxW, size*0.85, 500, SANS, 12), (rowH-20)/2.4);
+  c.font = `500 ${s2}px ${SANS}`;
+  c.fillText(l1, rx, midY - s2*0.25); c.fillText(l2, rx, midY + s2*0.95);
+}
+function mdLabel(dt){ return `${state.month+1}/${dt.d}`; }
+
+/* ---------------- render ---------------- */
+function drawBg(c, p){
+  c.fillStyle = p.bg; c.fillRect(0,0,W,H);
+  if (bgImg){
+    const s = Math.max(W/bgImg.width, H/bgImg.height);
+    const w = bgImg.width*s, h = bgImg.height*s;
+    c.drawImage(bgImg, (W-w)/2, (H-h)*state.bgPos, w, h);
+    c.fillStyle = alpha(PALETTES[state.palette]?.bg || p.bg, state.overlay);
+    c.fillRect(0,0,W,H);
+  }
+}
+function drawHeaderCenter(c, p){
+  c.textAlign = 'center'; c.textBaseline = 'alphabetic';
+  c.fillStyle = p.accent; c.font = `600 34px ${LATIN}`;
+  spaced(c, (state.subtitle || `${EN_MONTH[state.month]} ${state.year}`).toUpperCase(), W/2, 270, 9);
+  c.fillStyle = p.ink;
+  const t = state.title || autoTitle();
+  const s = fit(c, t, 940, 92, 700, SERIF, 40);
+  c.fillText(t, W/2, 270 + 30 + s);
+  c.strokeStyle = alpha(p.accent, .8); c.lineWidth = 2;
+  c.beginPath(); c.moveTo(W/2-50, 425); c.lineTo(W/2+50, 425); c.stroke();
+  return 470;
+}
+function emptyMsg(c, p, R){
+  c.textAlign='center'; c.fillStyle = alpha(p.ink,.45); c.font = `500 36px ${SANS}`;
+  c.fillText('在左邊月曆點選空檔日期', W/2, R.y + R.h/2);
+}
+
+const DRAW = {
+  calendar(c, dates, R, p){
+    const map = {}; dates.forEach(d => map[d.d] = d);
+    const n = daysIn(state.year, state.month);
+    const offset = (new Date(state.year, state.month, 1).getDay() - state.weekStart + 7) % 7;
+    const rows = Math.ceil((offset+n)/7);
+    const x0 = 50, cw = (W-100)/7, headH = 64;
+    const ch = Math.min(190, (R.h - headH)/rows);
+    const top = R.y + Math.max(0, (R.h - headH - ch*rows)/2);
+    c.textAlign = 'center';
+    for (let i=0;i<7;i++){
+      const wd = (i + state.weekStart) % 7;
+      c.font = `500 28px ${SANS}`;
+      c.fillStyle = alpha(p.ink, wd===0||wd===6 ? .85 : .55);
+      c.fillText(WD[wd], x0 + cw*i + cw/2, top + 40);
+    }
+    const on = onColor(p.accent);
+    for (let d=1; d<=n; d++){
+      const idx = offset + d - 1, col = idx % 7, row = Math.floor(idx/7);
+      const cx = x0 + col*cw, cy = top + headH + row*ch;
+      const item = map[d];
+      if (item){
+        rr(c, cx+5, cy+5, cw-10, ch-10, 18); c.fillStyle = p.accent; c.fill();
+        c.fillStyle = on;
+        const times = state.showTimes ? item.times : [];
+        if (!times.length){
+          c.font = `400 52px ${NUM}`; c.fillText(d, cx+cw/2, cy+ch/2+17);
+        } else {
+          c.font = `400 38px ${NUM}`; c.fillText(d, cx+cw/2, cy+46);
+          const lh = 29, maxL = Math.max(0, Math.floor((ch - 68)/lh));
+          let show = times.slice(0, maxL);
+          if (times.length > maxL && maxL > 0){ show = times.slice(0, maxL-1); show.push(`+${times.length-maxL+1}`); }
+          show.forEach((t,i)=>{
+            fit(c, t, cw-18, 26, 500, SANS, 15);
+            c.fillText(t, cx+cw/2, cy+80+i*lh);
+          });
+        }
+      } else {
+        c.font = `400 40px ${NUM}`; c.fillStyle = alpha(p.ink, .3);
+        c.fillText(d, cx+cw/2, cy+ch/2+14);
+      }
+    }
+  },
+
+  list(c, dates, R, p){
+    const n = dates.length; if (!n) return emptyMsg(c,p,R);
+    const cols = n > 10 ? 2 : 1, per = Math.ceil(n/cols), gap = 28;
+    const colW = (W - 120 - gap*(cols-1))/cols;
+    const rowH = Math.min(cols===1?130:110, R.h/per);
+    const top = R.y + (R.h - rowH*per)/2;
+    dates.forEach((dt,i)=>{
+      const col = Math.floor(i/per), row = i % per;
+      const x = 60 + col*(colW+gap), y = top + row*rowH;
+      rr(c, x, y+6, colW, rowH-12, 22); c.fillStyle = p.card; c.fill();
+      const fs = Math.min(cols===1?54:44, rowH*0.42), mid = y + rowH/2;
+      c.textAlign = 'left'; c.fillStyle = p.ink; c.font = `400 ${fs}px ${NUM}`;
+      const lbl = mdLabel(dt); c.fillText(lbl, x+28, mid + fs*0.34);
+      let lw = c.measureText(lbl).width;
+      c.fillStyle = p.accent; c.font = `500 ${fs*0.55}px ${SANS}`;
+      const w = `（${WD[dt.wd]}）`; c.fillText(w, x+28+lw+4, mid + fs*0.2);
+      lw += 4 + c.measureText(w).width;
+      if (state.showTimes){
+        c.textAlign = 'right'; c.fillStyle = p.ink;
+        drawTimes(c, dt.times.length ? dt.times : ['可預約'], ' · ', x+colW-28, mid, colW - lw - 80, Math.min(34, rowH*0.3), rowH);
+      }
+    });
+  },
+
+  cards(c, dates, R, p){
+    const n = dates.length; if (!n) return emptyMsg(c,p,R);
+    const cols = n > 12 ? 4 : 3, rows = Math.ceil(n/cols), gap = 22;
+    const cw = (W - 120 - gap*(cols-1))/cols;
+    const chh = Math.min(330, (R.h - gap*(rows-1))/rows);
+    const top = R.y + (R.h - (chh*rows + gap*(rows-1)))/2;
+    dates.forEach((dt,i)=>{
+      const col = i % cols, row = Math.floor(i/cols);
+      // 最後一排置中
+      const inRow = row === rows-1 ? n - row*cols : cols;
+      const xs = 60 + (cols - inRow)*(cw+gap)/2;
+      const x = xs + col*(cw+gap), y = top + row*(chh+gap);
+      rr(c, x, y, cw, chh, 24); c.fillStyle = p.card; c.fill();
+      c.strokeStyle = alpha(p.accent,.55); c.lineWidth = 2; c.stroke();
+      c.textAlign = 'center';
+      const small = chh < 200;
+      c.fillStyle = p.accent; c.font = `500 ${small?22:26}px ${SANS}`;
+      c.fillText(`${state.month+1}月 · 週${WD[dt.wd]}`, x+cw/2, y + (small?34:44));
+      c.fillStyle = p.ink; const ds = small ? 56 : 84; c.font = `400 ${ds}px ${NUM}`;
+      c.fillText(dt.d, x+cw/2, y + (small?34:44) + ds*0.95);
+      if (state.showTimes){
+        const startY = y + (small?34:44) + ds*0.95 + (small?32:40), lh = small?28:34;
+        const maxL = Math.max(0, Math.floor((y + chh - 14 - startY)/lh) + 1);
+        const times = dt.times.length ? dt.times : ['可預約'];
+        let show = times.slice(0, maxL);
+        if (times.length > maxL && maxL > 0){ show = times.slice(0, maxL-1); show.push(`+${times.length-maxL+1}`); }
+        if (maxL <= 1 && times.length > 1){ c.fillStyle = alpha(p.ink,.85); drawTimes(c, times, ' ', x+cw/2, startY - 8, cw-24, small?24:28, Math.max(56, y+chh-startY+30)); return; }
+        show.forEach((t,j)=>{ c.fillStyle = alpha(p.ink,.85); fit(c, t, cw-24, small?24:28, 500, SANS, 14); c.fillText(t, x+cw/2, startY + j*lh); });
+      }
+    });
+  },
+
+  pills(c, dates, R, p){
+    const n = dates.length; if (!n) return emptyMsg(c,p,R);
+    const items = dates.map(dt => ({a: `${mdLabel(dt)}（${WD[dt.wd]}）`, b: state.showTimes && dt.times.length ? dt.times.join(' · ') : ''}));
+    const maxW = W - 120;
+    let fs = 40, lines;
+    const layout = fs => {
+      const padX = fs*0.9, gap = fs*0.45, h = fs*1.9;
+      const ls = []; let cur = [], cw = 0;
+      items.forEach(it=>{
+        c.font = `700 ${fs}px ${SANS}`; const wa = c.measureText(it.a).width;
+        c.font = `500 ${fs}px ${SANS}`; const wb = it.b ? c.measureText(it.b).width + fs*0.5 : 0;
+        const w = Math.min(maxW, wa + wb + padX*2);
+        if (cw + w > maxW && cur.length){ ls.push({cur, cw: cw-gap}); cur = []; cw = 0; }
+        cur.push({it, w, wa}); cw += w + gap;
+      });
+      if (cur.length) ls.push({cur, cw: cw-gap});
+      return {ls, h, gap, padX, total: ls.length*h + (ls.length-1)*gap};
+    };
+    let L = layout(fs);
+    while (L.total > R.h && fs > 18){ fs -= 2; L = layout(fs); }
+    let y = R.y + (R.h - L.total)/2;
+    const on = onColor(p.accent);
+    L.ls.forEach((ln, li)=>{
+      let x = (W - ln.cw)/2;
+      ln.cur.forEach(({it,w,wa}, k)=>{
+        const filled = (li + k) % 2 === 0;
+        rr(c, x, y, w, L.h, L.h/2);
+        c.fillStyle = filled ? p.accent : p.card; c.fill();
+        if (!filled){ c.strokeStyle = p.accent; c.lineWidth = 2.5; c.stroke(); }
+        c.textAlign = 'left';
+        c.fillStyle = filled ? on : p.accent; c.font = `700 ${fs}px ${SANS}`;
+        c.fillText(it.a, x + L.padX, y + L.h/2 + fs*0.36);
+        if (it.b){
+          c.fillStyle = filled ? on : p.ink; c.font = `500 ${fs}px ${SANS}`;
+          const room = w - L.padX*2 - wa - fs*0.5;
+          fit(c, it.b, room, fs, 500, SANS, 12);
+          c.fillText(it.b, x + L.padX + wa + fs*0.5, y + L.h/2 + fs*0.36);
+        }
+        x += w + L.gap;
+      });
+      y += L.h + L.gap;
+    });
+  },
+
+  editorial(c, dates, R, p){
+    const n = dates.length; if (!n) return emptyMsg(c,p,R);
+    const cols = n > 9 ? 2 : 1, per = Math.ceil(n/cols), gap = 50;
+    const colW = (W - 140 - gap*(cols-1))/cols;
+    const rowH = Math.min(120, R.h/per);
+    const top = R.y + (R.h - rowH*per)/2;
+    dates.forEach((dt,i)=>{
+      const col = Math.floor(i/per), row = i % per;
+      const x = 70 + col*(colW+gap), y = top + row*rowH;
+      c.strokeStyle = alpha(p.ink, .22); c.lineWidth = 1.5;
+      c.beginPath(); c.moveTo(x, y+rowH); c.lineTo(x+colW, y+rowH); c.stroke();
+      const fs = Math.min(64, rowH*0.6), base = y + rowH/2 + fs*0.35;
+      c.textAlign = 'left'; c.fillStyle = p.ink; c.font = `400 ${fs}px ${NUM}`;
+      c.fillText(pad(dt.d), x, base);
+      const nw = c.measureText(pad(dt.d)).width;
+      c.fillStyle = p.accent; c.font = `500 ${fs*0.42}px ${SERIF}`;
+      c.fillText(WD[dt.wd], x + nw + 12, base);
+      if (state.showTimes){
+        c.textAlign = 'right'; c.fillStyle = alpha(p.ink, .85);
+        drawTimes(c, dt.times.length ? dt.times : ['open'], '  ', x+colW, y + rowH/2, colW - nw - 80, Math.min(32, rowH*0.3), rowH);
+      }
+    });
+  },
+};
+
+function drawHeaderEditorial(c, p, count){
+  c.textBaseline = 'alphabetic';
+  c.textAlign = 'left'; c.fillStyle = p.accent; c.font = `600 30px ${LATIN}`;
+  spaced(c, (state.subtitle || `${EN_MONTH[state.month]} ${state.year}`).toUpperCase(), 72, 260, 8, 'left');
+  c.fillStyle = p.accent; c.font = `400 300px ${NUM}`;
+  c.fillText(pad(state.month+1), 56, 540);
+  const nw = c.measureText(pad(state.month+1)).width;
+  c.textAlign = 'right'; c.fillStyle = p.ink;
+  const t = state.title || autoTitle();
+  const s = fit(c, t, W - 72 - (56 + nw + 40), 68, 700, SERIF, 30);
+  c.fillText(t, W-72, 440);
+  c.font = `600 34px ${LATIN}`; c.fillStyle = alpha(p.ink,.7);
+  spaced(c, `${count} DAYS OPEN`, W-72, 500, 5, 'right');
+  c.strokeStyle = p.ink; c.lineWidth = 2;
+  c.beginPath(); c.moveTo(70, 590); c.lineTo(W-70, 590); c.stroke();
+  return 610;
+}
+
+function render(){
+  const c = ctx, p = pal();
+  c.save(); c.clearRect(0,0,W,H);
+  drawBg(c, p);
+  const dates = monthDates();
+
+  // notes
+  const NOTE_FS = 34, NOTE_LH = 54, NOTE_PAD = 38, notesBottom = 1640;
+  c.font = `500 ${NOTE_FS}px ${SANS}`;
+  const notes = state.notes.trim();
+  let lines = notes ? wrap(c, notes, W - 120 - NOTE_PAD*2) : [];
+  if (lines.length > 7) lines = lines.slice(0,7);
+  const notesH = lines.length ? lines.length*NOTE_LH + NOTE_PAD*2 - (NOTE_LH-NOTE_FS) : 0;
+  const notesTop = notesBottom - notesH;
+
+  const bodyTop = state.template === 'editorial' ? drawHeaderEditorial(c, p, dates.length) : drawHeaderCenter(c, p);
+  const bodyBottom = lines.length ? notesTop - 40 : notesBottom;
+  DRAW[state.template](c, dates, {y: bodyTop, h: bodyBottom - bodyTop}, p);
+
+  if (lines.length){
+    rr(c, 60, notesTop, W-120, notesH, 26); c.fillStyle = p.card; c.fill();
+    c.fillStyle = p.accent; c.fillRect(60, notesTop + 26, 6, notesH - 52);
+    c.textAlign = 'left'; c.fillStyle = p.ink; c.font = `500 ${NOTE_FS}px ${SANS}`;
+    lines.forEach((l,i)=> c.fillText(l, 60 + NOTE_PAD + 4, notesTop + NOTE_PAD + NOTE_FS*0.86 + i*NOTE_LH));
+  }
+  // footer
+  c.textAlign = 'center';
+  if (state.handle.trim()){
+    c.fillStyle = p.ink; fit(c, state.handle.trim(), W-140, 36, 700, SANS, 18);
+    c.fillText(state.handle.trim(), W/2, 1712);
+  }
+  if (state.showCredit && CREDIT){
+    c.fillStyle = alpha(p.ink, .4); c.font = `500 20px ${SANS}`;
+    c.fillText(CREDIT, W/2, 1760);
+  }
+  c.restore();
+  ensureFonts();
+}
+
+let raf = 0;
+function draw(){ cancelAnimationFrame(raf); raf = requestAnimationFrame(render); }
+
+let fontKey = '';
+function ensureFonts(){
+  if (!document.fonts || !document.fonts.load) return;
+  const txt = '0123456789/:·+（）月日一二三四五六週可預約空檔在左邊曆點選期DAYSOPEN ' + EN_MONTH.join('') +
+    state.title + state.subtitle + state.notes + state.handle + CREDIT + Object.values(state.slots).flat().join('');
+  if (txt === fontKey) return;
+  fontKey = txt;
+  Promise.all(FONT_SPECS.map(f => document.fonts.load(f, txt).catch(()=>{}))).then(()=>{ if (fontKey === txt) requestAnimationFrame(render); });
+}
+if (document.fonts) document.fonts.addEventListener?.('loadingdone', draw);
+
+/* ---------------- UI ---------------- */
+function toast(msg){ const t = $('toast'); t.textContent = msg; t.classList.add('show'); clearTimeout(toast.t); toast.t = setTimeout(()=>t.classList.remove('show'), 1800); }
+function changed(){ save(); draw(); }
+
+function buildMonthSelectors(){
+  const y = $('year'); y.innerHTML = '';
+  for (let i = now.getFullYear()-1; i <= now.getFullYear()+2; i++) y.add(new Option(`${i} 年`, i));
+  const m = $('month'); m.innerHTML = '';
+  for (let i=0;i<12;i++) m.add(new Option(`${i+1} 月`, i));
+}
+function syncMonth(){
+  $('year').value = state.year; $('month').value = state.month; $('weekStart').value = state.weekStart;
+}
+function setMonth(y, m){
+  const d = new Date(y, m, 1); state.year = d.getFullYear(); state.month = d.getMonth();
+  if (state.titleAuto) state.title = '';
+  state.focus = null; syncMonth(); renderCal(); changed();
+}
+
+function renderCal(){
+  const el = $('cal'); el.innerHTML = '';
+  for (let i=0;i<7;i++){ const d = document.createElement('div'); d.className='wd'; d.textContent = WD[(i+state.weekStart)%7]; el.appendChild(d); }
+  const offset = (new Date(state.year, state.month, 1).getDay() - state.weekStart + 7) % 7;
+  for (let i=0;i<offset;i++){ const b=document.createElement('div'); b.className='blank'; el.appendChild(b); }
+  const n = daysIn(state.year, state.month);
+  for (let d=1; d<=n; d++){
+    const k = dkey(state.year, state.month, d), b = document.createElement('button');
+    b.type = 'button'; b.textContent = d;
+    if (state.slots[k]){ b.classList.add('has'); if (state.slots[k].length){ const s=document.createElement('span'); s.className='cnt'; s.textContent=state.slots[k].length; b.appendChild(s);} }
+    if (state.focus === k) b.classList.add('focus');
+    b.onclick = () => {
+      if (state.focus === k && state.slots[k] && !state.slots[k].length){ delete state.slots[k]; }      // 再點一次取消
+      else { state.focus = k; if (!state.slots[k]) state.slots[k] = []; }
+      renderCal(); renderDay(); changed();
+    };
+    el.appendChild(b);
+  }
+  renderDay();
+}
+
+function renderDay(){
+  const el = $('dayPanel'), k = state.focus;
+  if (!k || !k.startsWith(`${state.year}-${pad(state.month+1)}-`)){
+    el.innerHTML = '<div class="sub">點月曆上的日期 → 變成可預約；再點一下常用時段就會加上去。<br>不加時段＝整天可約。同一天再點一次可取消。</div>';
+    return;
+  }
+  const d = +k.slice(-2), wd = new Date(state.year, state.month, d).getDay();
+  const times = state.slots[k] || [];
+  el.innerHTML = `
+    <div class="ttl">${state.month+1}/${d}（${WD[wd]}）${state.slots[k] ? '' : '<span class="sub">— 尚未設為空檔</span>'}</div>
+    <div class="sub" style="margin-bottom:6px">點選加入 / 取消時段</div>
+    <div class="row" id="presetChips"></div>
+    <div class="row" style="margin-top:10px">
+      <input type="text" id="customTime" placeholder="自訂，例如 14:30 或 晚上" style="flex:1;min-width:140px">
+      <button class="btn sm accent" id="addTime">新增</button>
+    </div>
+    <div class="row" id="curTimes" style="margin-top:10px"></div>
+    <div class="row" style="margin-top:12px">
+      <button class="btn sm" id="copyWd">套用到本月每個週${WD[wd]}</button>
+      <button class="btn sm ghost danger" id="rmDay">移除這天</button>
+    </div>`;
+  const pc = $('presetChips');
+  state.presets.forEach(t=>{
+    const b = document.createElement('button'); b.type='button'; b.className = 'chip' + (times.includes(t)?' on':''); b.textContent = t;
+    b.onclick = () => { toggleTime(k, t); };
+    pc.appendChild(b);
+  });
+  const ct = $('curTimes');
+  sortTimes(times).filter(t=>!state.presets.includes(t)).forEach(t=>{
+    const b = document.createElement('button'); b.type='button'; b.className='chip on'; b.innerHTML = `${escapeHtml(t)}<span class="x">×</span>`;
+    b.onclick = () => toggleTime(k, t); ct.appendChild(b);
+  });
+  const add = () => { const v = $('customTime').value.trim(); if (!v) return; if (!(state.slots[k]||[]).includes(v)) toggleTime(k, v); };
+  $('addTime').onclick = add;
+  $('customTime').onkeydown = e => { if (e.key === 'Enter'){ e.preventDefault(); add(); } };
+  $('rmDay').onclick = () => { delete state.slots[k]; state.focus = null; renderCal(); changed(); };
+  $('copyWd').onclick = () => {
+    const src = [...(state.slots[k]||[])]; let c = 0;
+    for (let i=1;i<=daysIn(state.year,state.month);i++){
+      if (new Date(state.year,state.month,i).getDay() === wd){ state.slots[dkey(state.year,state.month,i)] = [...src]; c++; }
+    }
+    renderCal(); changed(); toast(`已套用到 ${c} 個週${WD[wd]}`);
+  };
+}
+function toggleTime(k, t){
+  const arr = state.slots[k] || (state.slots[k] = []);
+  const i = arr.indexOf(t); if (i >= 0) arr.splice(i,1); else arr.push(t);
+  renderCal(); changed();
+}
+function escapeHtml(s){ return s.replace(/[&<>"']/g, ch => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[ch])); }
+
+function renderTemplates(){
+  const el = $('tpls'); el.innerHTML = '';
+  TEMPLATES.forEach(t=>{
+    const b = document.createElement('button'); b.type='button'; b.className = 'tpl' + (state.template===t.id?' on':'');
+    b.innerHTML = `<svg viewBox="0 0 38 56">${t.icon}</svg>${t.name}`;
+    b.onclick = () => { state.template = t.id; renderTemplates(); changed(); };
+    el.appendChild(b);
+  });
+}
+function renderPalettes(){
+  const el = $('pals'); el.innerHTML = '';
+  Object.entries(PALETTES).forEach(([id,p])=>{
+    const b = document.createElement('button'); b.type='button'; b.className = 'pal' + (state.palette===id?' on':'');
+    b.innerHTML = `<span class="sw" style="background:${p.bg}"><i style="background:${p.accent}"></i></span>${p.name}`;
+    b.onclick = () => { state.palette = id; state.ink = null; state.accent = null; renderPalettes(); changed(); };
+    el.appendChild(b);
+  });
+  const p = pal(); $('inkColor').value = p.ink; $('accentColor').value = p.accent;
+}
+
+function loadBg(){
+  bgImg = null;
+  if (!state.bg){ draw(); return; }
+  const img = new Image(); img.onload = () => { bgImg = img; draw(); }; img.src = state.bg;
+}
+$('bgFile').onchange = e => {
+  const f = e.target.files[0]; if (!f) return;
+  const url = URL.createObjectURL(f), img = new Image();
+  img.onload = () => {
+    // 縮成適合限動大小，避免檔案過大
+    const s = Math.min(1, Math.max(W/img.width, H/img.height) * 1.0);
+    const k = Math.max(s, Math.min(1, 1600/Math.max(img.width,img.height)));
+    const oc = document.createElement('canvas'); oc.width = Math.round(img.width*k); oc.height = Math.round(img.height*k);
+    oc.getContext('2d').drawImage(img, 0, 0, oc.width, oc.height);
+    state.bg = oc.toDataURL('image/jpeg', 0.85);
+    URL.revokeObjectURL(url); e.target.value = '';
+    loadBg(); save(); toast('背景已套用');
+  };
+  img.onerror = () => toast('這張圖片讀不到，換一張試試');
+  img.src = url;
+};
+$('bgRemove').onclick = () => { state.bg = null; loadBg(); save(); };
+
+function bindText(id, key, after){
+  const el = $(id); el.value = state[key] ?? '';
+  el.oninput = () => { state[key] = el.value; after && after(); changed(); };
+}
+
+function parsePaste(){
+  const txt = $('paste').value; let c = 0;
+  txt.split('\n').forEach(line=>{
+    line = line.trim(); if (!line) return;
+    const m = /^(?:(\d{1,2})\s*[\/\-.月]\s*)?(\d{1,2})\s*[日號号]?\s*(.*)$/.exec(line);
+    if (!m) return;
+    const d = +m[2]; if (d < 1 || d > daysIn(state.year, state.month)) return;
+    const rest = m[3].replace(/^[:：\-]\s*/,'');
+    const times = rest.split(/[\s,，、;；]+/).map(s=>s.trim()).filter(s=>s && !/^(整天|全天|all)$/i.test(s));
+    state.slots[dkey(state.year,state.month,d)] = times; c++;
+  });
+  renderCal(); changed(); toast(c ? `已加入 ${c} 天` : '沒有讀到日期，格式像「5 14:00 19:00」');
+}
+
+function fileName(){ return `${state.year}-${pad(state.month+1)}-空檔.png`; }
+function getBlob(){ render(); return new Promise(r => cv.toBlob(r, 'image/png')); }
+$('download').onclick = async () => {
+  const b = await getBlob(); const a = document.createElement('a');
+  a.href = URL.createObjectURL(b); a.download = fileName(); document.body.appendChild(a); a.click(); a.remove();
+  setTimeout(()=>URL.revokeObjectURL(a.href), 4000); toast('已下載');
+};
+(function setupShare(){
+  try {
+    const test = new File([new Blob(['x'],{type:'image/png'})], 't.png', {type:'image/png'});
+    if (navigator.canShare && navigator.canShare({files:[test]})){
+      $('share').hidden = false;
+      $('share').onclick = async () => {
+        const b = await getBlob();
+        try { await navigator.share({files:[new File([b], fileName(), {type:'image/png'})]}); }
+        catch(e){ if (e.name !== 'AbortError') toast('分享失敗，改用下載'); }
+      };
+    }
+  } catch(e){}
+})();
+
+/* ---------------- init ---------------- */
+buildMonthSelectors(); syncMonth();
+$('year').onchange = () => setMonth(+$('year').value, state.month);
+$('month').onchange = () => setMonth(state.year, +$('month').value);
+$('prevM').onclick = () => setMonth(state.year, state.month-1);
+$('nextM').onclick = () => setMonth(state.year, state.month+1);
+$('weekStart').onchange = () => { state.weekStart = +$('weekStart').value; renderCal(); changed(); };
+
+$('presets').value = state.presets.join(', ');
+$('presets').oninput = () => { state.presets = $('presets').value.split(/[,，、\s]+/).map(s=>s.trim()).filter(Boolean); renderDay(); save(); };
+$('pasteApply').onclick = parsePaste;
+$('clearMonth').onclick = () => {
+  if (!confirm(`確定清空 ${state.month+1} 月所有空檔？`)) return;
+  const pre = `${state.year}-${pad(state.month+1)}-`;
+  Object.keys(state.slots).forEach(k => k.startsWith(pre) && delete state.slots[k]);
+  state.focus = null; renderCal(); changed();
+};
+
+bindText('subtitle','subtitle'); bindText('notes','notes'); bindText('handle','handle');
+const titleEl = $('title'); titleEl.value = state.title; titleEl.placeholder = autoTitle();
+titleEl.oninput = () => { state.title = titleEl.value; state.titleAuto = !titleEl.value; changed(); };
+const _setMonth = setMonth;
+setMonth = function(y,m){ _setMonth(y,m); titleEl.placeholder = autoTitle(); if (state.titleAuto) titleEl.value = ''; };
+
+$('showTimes').checked = state.showTimes; $('showTimes').onchange = e => { state.showTimes = e.target.checked; changed(); };
+$('showCredit').checked = state.showCredit; $('showCredit').onchange = e => { state.showCredit = e.target.checked; changed(); };
+$('inkColor').oninput = e => { state.ink = e.target.value; changed(); };
+$('accentColor').oninput = e => { state.accent = e.target.value; changed(); };
+const ov = $('overlay'); ov.value = state.overlay; $('ovVal').textContent = ` ${Math.round(state.overlay*100)}%`;
+ov.oninput = () => { state.overlay = +ov.value; $('ovVal').textContent = ` ${Math.round(state.overlay*100)}%`; changed(); };
+$('bgPos').value = state.bgPos; $('bgPos').oninput = e => { state.bgPos = +e.target.value; changed(); };
+
+renderTemplates(); renderPalettes(); renderCal(); loadBg(); draw();
+</script>
+</body>
+</html>
